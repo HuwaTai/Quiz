@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ランキング集計 | DS部運動会 ロゲイニング</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@600;700&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --lime: #97DB1D;
+      --lime-dark: #5B9E18;
+      --black: #111111;
+      --text: #333333;
+      --muted: #8C8C8C;
+      --white: #FFFFFF;
+      --bg: #F7F8F5;
+      --line: #E2E5DE;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Noto Sans JP", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 48px;
+      border-top: 8px solid var(--lime);
+    }
+    header {
+      background: var(--black);
+      color: var(--white);
+      padding: 14px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 900;
+    }
+    .back-link {
+      border: 1.5px solid var(--lime);
+      color: var(--lime);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 10px;
+    }
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 18px 14px;
+    }
+    .section-en {
+      font-family: "Josefin Sans", sans-serif;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .card {
+      background: var(--white);
+      border: 2px solid var(--black);
+      padding: 16px;
+      margin-bottom: 18px;
+      box-shadow: 4px 4px 0 var(--line);
+    }
+    .input-row {
+      display: grid;
+      grid-template-columns: 1fr 120px;
+      gap: 10px;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .input-row:last-child { border-bottom: none; }
+    .team-name-cell {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      color: var(--black);
+      font-size: 15px;
+    }
+    .dot {
+      width: 12px;
+      height: 12px;
+      border: 1.5px solid var(--black);
+      flex-shrink: 0;
+    }
+    input[type="number"] {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1.5px solid var(--black);
+      font-family: "Josefin Sans", sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+      text-align: right;
+    }
+    .btn-primary {
+      width: 100%;
+      border: 2px solid var(--black);
+      background: var(--lime);
+      color: var(--black);
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 900;
+      padding: 13px 16px;
+      cursor: pointer;
+      box-shadow: 4px 4px 0 var(--lime-dark);
+      margin-top: 10px;
+    }
+    .board {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .rank-row {
+      display: grid;
+      grid-template-columns: 58px 1fr auto;
+      align-items: center;
+      gap: 12px;
+      background: var(--white);
+      border: 2px solid var(--black);
+      padding: 14px 16px;
+      box-shadow: 4px 4px 0 var(--line);
+    }
+    .rank-row.first {
+      background: var(--black);
+      color: var(--white);
+      box-shadow: 6px 6px 0 var(--lime);
+      padding: 18px 16px;
+    }
+    .rank-num {
+      font-family: "Josefin Sans", sans-serif;
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--black);
+      text-align: center;
+      line-height: 1;
+    }
+    .rank-row.first .rank-num {
+      color: var(--lime);
+      font-size: 36px;
+    }
+    .rank-team {
+      font-size: 18px;
+      font-weight: 900;
+    }
+    .rank-score {
+      font-family: "Josefin Sans", sans-serif;
+      font-size: 26px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .rank-score span {
+      font-size: 12px;
+      margin-left: 3px;
+      color: var(--muted);
+    }
+    .rank-row.first .rank-score span { color: var(--lime); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>DS部運動会 ランキング集計</h1>
+    <a class="back-link" href="index.html">アプリへ戻る</a>
+  </header>
+
+  <div class="container">
+    <div class="section-en">INPUT SCORES</div>
+    <div class="card">
+      <div id="inputs"></div>
+      <button id="show-btn" class="btn-primary">ランキングを表示</button>
+    </div>
+
+    <div id="board-wrap" class="hidden">
+      <div class="section-en">RESULT BOARD</div>
+      <div id="board" class="board"></div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script>
+    const CONFIG_OVERRIDE_KEY = "ds_undokai_config_override_v1";
+    const RANKING_STORAGE_KEY = "ds_undokai_ranking_v1";
+
+    let teams = TEAMS;
+    try {
+      const ov = JSON.parse(localStorage.getItem(CONFIG_OVERRIDE_KEY) || "null");
+      if (ov && Array.isArray(ov.teams) && ov.teams.length > 0) teams = ov.teams;
+    } catch (e) {}
+
+    let savedScores = {};
+    try {
+      savedScores = JSON.parse(localStorage.getItem(RANKING_STORAGE_KEY) || "{}");
+    } catch (e) {}
+
+    const inputsEl = document.getElementById("inputs");
+    teams.forEach((t) => {
+      const row = document.createElement("div");
+      row.className = "input-row";
+      row.innerHTML = `
+        <div class="team-name-cell">
+          <span class="dot" style="background:${t.color}"></span>
+          <span>${t.name}</span>
+        </div>
+        <input type="number" min="0" step="1" data-tid="${t.id}" value="${savedScores[t.id] ?? 0}">
+      `;
+      inputsEl.appendChild(row);
+    });
+
+    function renderBoard() {
+      const results = teams.map((t) => {
+        const el = document.querySelector(`[data-tid="${t.id}"]`);
+        const score = Math.max(0, parseInt(el.value, 10) || 0);
+        savedScores[t.id] = score;
+        return { ...t, score };
+      });
+      localStorage.setItem(RANKING_STORAGE_KEY, JSON.stringify(savedScores));
+
+      results.sort((a, b) => b.score - a.score);
+      const board = document.getElementById("board");
+      board.innerHTML = "";
+
+      let currentRank = 1;
+      results.forEach((r, idx) => {
+        if (idx > 0 && r.score < results[idx - 1].score) currentRank = idx + 1;
+        const row = document.createElement("div");
+        row.className = `rank-row ${currentRank === 1 ? "first" : ""}`;
+        row.innerHTML = `
+          <div class="rank-num">${currentRank}</div>
+          <div class="rank-team">${r.name}</div>
+          <div class="rank-score">${r.score}<span>PT</span></div>
+        `;
+        board.appendChild(row);
+      });
+      document.getElementById("board-wrap").classList.remove("hidden");
+      document.getElementById("board-wrap").scrollIntoView({ behavior: "smooth" });
+    }
+
+    document.getElementById("show-btn").addEventListener("click", renderBoard);
+  </script>
+</body>
+</html>

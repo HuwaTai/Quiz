@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>開発者・運営ページ | DS部運動会 ロゲイニングクイズ</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --surface: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --primary: #2563eb;
+      --success: #16a34a;
+      --danger: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 60px;
+    }
+    header {
+      background: #0f172a;
+      color: #fff;
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 17px;
+    }
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 8px 13px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-light { background: #e5e7eb; color: var(--text); }
+    .btn-danger { background: #fee2e2; color: var(--danger); }
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+    .note {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 13px;
+      line-height: 1.55;
+      margin-bottom: 16px;
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 9px 14px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .card h3 {
+      margin: 0 0 12px;
+      font-size: 15px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    input[type="text"],
+    input[type="number"],
+    textarea,
+    select {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 14px;
+      font-family: inherit;
+      background: #fff;
+    }
+    textarea { min-height: 64px; resize: vertical; }
+    .field { margin-bottom: 10px; }
+    .check-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .check-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #f3f4f6;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
+    }
+    #admin-map {
+      width: 100%;
+      height: 440px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    .map-layer-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .layer-chip {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .layer-chip.active {
+      background: #0f172a;
+      color: #fff;
+      border-color: #0f172a;
+    }
+    .admin-pin-label {
+      background: rgba(15, 23, 42, 0.88);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-weight: 700;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    }
+    .card.highlight {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #111827;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      z-index: 2000;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>DS部運動会 ロゲイニング 開発者・運営ページ</h1>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="save-local-btn">このブラウザに保存</button>
+      <button class="btn btn-success" id="download-data-btn">data.js をダウンロード</button>
+      <a class="btn btn-light" href="index.html">アプリを開く</a>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="note">
+      <strong>反映のしかた：</strong><br>
+      ・自分のPC／スマホで試すだけ → <strong>「このブラウザに保存」</strong>を押して「アプリを開く」<br>
+      ・当日の参加者みんな（GitHub Pages 等）に反映 → <strong>「data.js をダウンロード」</strong>して <code>app/data.js</code> を上書き
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="teams">チーム名・メンバー</button>
+      <button class="tab-btn" data-tab="settings">基本設定</button>
+      <button class="tab-btn" data-tab="spots">スポット・座標</button>
+      <button class="tab-btn" data-tab="quizzes">クイズ内容</button>
+    </div>
+
+    <section id="panel-teams" class="panel active">
+      <div id="teams-container"></div>
+      <button class="btn btn-light" id="add-team-btn">＋ チームを追加</button>
+    </section>
+
+    <section id="panel-settings" class="panel">
+      <div class="card">
+        <h3>基本設定</h3>
+        <div class="grid-2">
+          <div class="field">
+            <label>イベントタイトル</label>
+            <input type="text" id="cfg-title">
+          </div>
+          <div class="field">
+            <label>制限時間（分）</label>
+            <input type="number" id="cfg-duration" min="5" max="120">
+          </div>
+          <div class="field">
+            <label>GPS到着判定の半径（m）</label>
+            <input type="number" id="cfg-radius" min="5" max="200">
+          </div>
+          <div class="field">
+            <label>地図の種類</label>
+            <select id="cfg-tile">
+              <option value="gsi_pale">国土地理院（淡色地図・見やすい）</option>
+              <option value="gsi_std">国土地理院（標準地図）</option>
+              <option value="osm">OpenStreetMap</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>マップ中心 緯度</label>
+            <input type="number" step="0.0001" id="cfg-lat">
+          </div>
+          <div class="field">
+            <label>マップ中心 経度</label>
+            <input type="number" step="0.0001" id="cfg-lng">
+          </div>
+        </div>
+        <div class="field" style="margin-top:8px;">
+          <label class="check-chip" style="display:inline-flex;">
+            <input type="checkbox" id="cfg-manual">
+            テスト／GPS救済用の「到着した！」ボタンを表示する
+          </label>
+        </div>
+        <div style="margin-top:16px;">
+          <button class="btn btn-danger" id="reset-default-btn">data.js の初期状態に戻す</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-spots" class="panel">
+      <div class="card">
+        <h3>
+          <span>マップで座標を確認（ピンをドラッグで移動／クリックで編集欄へ）</span>
+          <button type="button" class="btn btn-primary" id="add-spot-btn">＋ スポットを追加</button>
+        </h3>
+        <div class="map-layer-bar">
+          <button type="button" class="layer-chip" data-admin-layer="gsi_photo">航空写真（おすすめ）</button>
+          <button type="button" class="layer-chip" data-admin-layer="gsi_std">標準地図（建物名見やすい）</button>
+          <button type="button" class="layer-chip" data-admin-layer="gsi_pale">淡色地図</button>
+          <button type="button" class="layer-chip" data-admin-layer="osm">OpenStreetMap</button>
+        </div>
+        <div id="admin-map"></div>
+        <p style="margin:0;font-size:12px;color:#6b7280;">追加したスポットは今のマップ中心に置かれるので、そのままピンをドラッグして場所を合わせられます。</p>
+      </div>
+      <div id="spots-container"></div>
+    </section>
+
+    <section id="panel-quizzes" class="panel">
+      <div class="card">
+        <h3>新しいクイズを追加</h3>
+        <div class="grid-2">
+          <div class="field">
+            <label>クイズ名</label>
+            <input type="text" id="new-quiz-title" placeholder="例：一番遅く寝る時間あて">
+          </div>
+          <div class="field">
+            <label>回答方式</label>
+            <select id="new-quiz-type">
+              <option value="choice">4択クイズ（誰のことでしょう？）</option>
+              <option value="estimate">ズレ当て（数値・時間スライダー）</option>
+              <option value="photo">写真ミッション（撮れたらクリア）</option>
+              <option value="lucky">ラッキースポット（到着するだけ）</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>紐づけるスポット（任意）</label>
+          <select id="new-quiz-spot"></select>
+        </div>
+        <button type="button" class="btn btn-primary" id="add-quiz-btn">＋ クイズを追加</button>
+      </div>
+      <div id="quizzes-container"></div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="data.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
