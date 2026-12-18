@@ -13,8 +13,15 @@ function loadInitialData() {
     const raw = localStorage.getItem(CONFIG_OVERRIDE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const mergedCfg = { ...APP_CONFIG, ...(parsed.config || {}) };
+      if (!mergedCfg.sheetWebhookUrl && APP_CONFIG.sheetWebhookUrl) {
+        mergedCfg.sheetWebhookUrl = APP_CONFIG.sheetWebhookUrl;
+      }
+      if (!mergedCfg.ntfyTopic && APP_CONFIG.ntfyTopic) {
+        mergedCfg.ntfyTopic = APP_CONFIG.ntfyTopic;
+      }
       return {
-        config: { ...APP_CONFIG, ...(parsed.config || {}) },
+        config: mergedCfg,
         teams: parsed.teams || structuredClone(TEAMS),
         spots: parsed.spots || structuredClone(SPOTS),
         quizzes: parsed.quizzes || structuredClone(QUIZZES),
@@ -35,6 +42,8 @@ document.addEventListener("DOMContentLoaded", () => {
   bindTabs();
   renderAll();
   bindActions();
+  renderGasCodePreview();
+  refreshRescueSelectors();
 });
 
 function bindTabs() {
