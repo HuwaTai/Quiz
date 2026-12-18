@@ -404,6 +404,43 @@ function setupAdminControlPolling() {
   controlPollTimer = setInterval(pollEventControl, 4000);
 }
 
+let lastAppliedLiveConfigVersion = "";
+
+async function fetchAndApplyLiveConfig(url, version) {
+  try {
+    const res = await fetch(`${url}?action=config&t=${Date.now()}`, { cache: "no-store" });
+    const json = await res.json();
+    const lc = json && json.liveConfig;
+    if (!lc) return;
+    const isInitial = !lastAppliedLiveConfigVersion;
+    lastAppliedLiveConfigVersion = version;
+
+    if (lc.config && typeof lc.config === "object") {
+      if (Number(lc.config.durationMinutes) > 0) activeConfig.durationMinutes = Number(lc.config.durationMinutes);
+      if (Number(lc.config.arrivalRadiusMeters) > 0) activeConfig.arrivalRadiusMeters = Number(lc.config.arrivalRadiusMeters);
+      if (lc.config.teamAssignments && typeof lc.config.teamAssignments === "object") {
+        activeConfig.teamAssignments = lc.config.teamAssignments;
+      }
+      if (typeof lc.config.allowManualArrivalInSheet === "boolean") {
+        activeConfig.allowManualArrivalInSheet = lc.config.allowManualArrivalInSheet;
+      }
+    }
+    if (Array.isArray(lc.teams) && lc.teams.length > 0) activeTeams = lc.teams;
+    if (lc.quizzes && typeof lc.quizzes === "object") activeQuizzes = lc.quizzes;
+    if (Array.isArray(lc.spots) && lc.spots.length > 0) {
+      const oldImgMap = new Map(activeSpots.map((s) => [s.id, s.hintImage || ""]));
+      activeSpots = lc.spots.map((s) => ({
+        ...s,
+        hintImage: s.hintImage || oldImgMap.get(s.id) || "",
+      }));
+    }
+    renderMapMarkers();
+    renderSpotList();
+    renderSummary();
+    if (!isInitial) showToast("運営が場所・設定を更新しました！");
+  } catch (e) {}
+}
+
 async function pollEventControl() {
   const url = (activeConfig.sheetWebhookUrl || "").trim();
   const waitEl = document.getElementById("waiting-overlay");
@@ -439,6 +476,11 @@ async function pollEventControl() {
           handleRealtimeControl({ action: "unlock_spot", teamId: u.teamId, spotId: u.spotId }, true);
         }
       });
+    }
+
+    // 運営がスマホ等から場所・配点・ヒントを変更したら自動反映（GitHub更新不要）
+    if (json.liveConfigVersion && String(json.liveConfigVersion) !== String(lastAppliedLiveConfigVersion)) {
+      await fetchAndApplyLiveConfig(url, String(json.liveConfigVersion));
     }
 
     if (eventControl.showRanking) {

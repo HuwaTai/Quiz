@@ -262,9 +262,10 @@
         <button class="tab-btn" data-tab="settings">基本設定</button>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;border-top:1px solid #e5e7eb;padding-top:10px;">
-        <button class="btn btn-primary" id="save-local-btn">このブラウザに保存</button>
-        <button class="btn btn-success" id="download-data-btn">data.js をダウンロード</button>
-        <span style="font-size:11px;color:#6b7280;">本番反映は「data.js をダウンロード」して <code>app/data.js</code> を上書き</span>
+        <button type="button" class="btn btn-primary" id="push-live-config-btn">参加者全員に即時反映（GAS）</button>
+        <button type="button" class="btn btn-light" id="save-local-btn">このブラウザに保存</button>
+        <button type="button" class="btn btn-success" id="download-data-btn">data.js をダウンロード</button>
+        <span style="font-size:11px;color:#6b7280;">当日の位置・配点・ヒント変更は「参加者全員に即時反映」だけでOK（GitHub不要）</span>
       </div>
     </details>
 
@@ -338,7 +339,10 @@
       <div class="card">
         <h3>
           <span>マップで座標を確認（ピンをドラッグで移動／クリックで編集欄へ）</span>
-          <button type="button" class="btn btn-primary" id="add-spot-btn">＋ スポットを追加</button>
+          <span style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-success" id="push-live-spots-btn">全員に即時反映</button>
+            <button type="button" class="btn btn-primary" id="add-spot-btn">＋ スポットを追加</button>
+          </span>
         </h3>
         <div class="map-layer-bar">
           <button type="button" class="layer-chip" data-admin-layer="gsi_photo">航空写真（おすすめ）</button>

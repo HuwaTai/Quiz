@@ -176,6 +176,7 @@ function renderSpots() {
       <h3>
         <span>${idx + 1}. ${escapeHtml(spot.name)}（<code>${spot.id}</code>）</span>
         <span style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" data-gps-spot="${idx}">現在地をセット</button>
           <a class="btn btn-light" id="spot-gmaps-${idx}" href="${gmapsUrl}" target="_blank" rel="noopener">Googleマップで確認</a>
           <button type="button" class="btn btn-danger" data-del-spot="${idx}">削除</button>
         </span>
@@ -300,6 +301,46 @@ function renderSpots() {
       editData.spots[idx].hintImage = "";
       renderSpots();
       showToast("写真をクリアしました");
+    });
+  });
+
+  container.querySelectorAll("[data-gps-spot]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.gpsSpot);
+      if (!navigator.geolocation) {
+        showToast("この端末では位置情報を取得できません");
+        return;
+      }
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "取得中…";
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = Number(pos.coords.latitude.toFixed(6));
+          const lng = Number(pos.coords.longitude.toFixed(6));
+          editData.spots[idx].lat = lat;
+          editData.spots[idx].lng = lng;
+          const latEl = document.getElementById(`spot-lat-${idx}`);
+          const lngEl = document.getElementById(`spot-lng-${idx}`);
+          if (latEl) latEl.value = lat;
+          if (lngEl) lngEl.value = lng;
+          const gmapsEl = document.getElementById(`spot-gmaps-${idx}`);
+          if (gmapsEl) gmapsEl.href = `https://www.google.com/maps?q=${lat},${lng}`;
+          if (adminMap) {
+            renderAdminMarkers();
+            adminMap.setView([lat, lng], 18);
+          }
+          btn.disabled = false;
+          btn.textContent = orig;
+          showToast(`現在地をセットしました（精度 ±${Math.round(pos.coords.accuracy)}m）。最後に「全員に即時反映」を押してね`);
+        },
+        () => {
+          btn.disabled = false;
+          btn.textContent = orig;
+          showToast("現在地を取得できませんでした（位置情報の許可を確認してね）");
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
     });
   });
 
@@ -742,6 +783,10 @@ function bindActions() {
   if (helpUnlockBtn) helpUnlockBtn.addEventListener("click", sendUnlockSpot);
   const awardPtsBtn = document.getElementById("award-pts-btn");
   if (awardPtsBtn) awardPtsBtn.addEventListener("click", sendManualScore);
+  const pushLiveBtn = document.getElementById("push-live-config-btn");
+  if (pushLiveBtn) pushLiveBtn.addEventListener("click", pushLiveConfigToGas);
+  const pushLiveSpotsBtn = document.getElementById("push-live-spots-btn");
+  if (pushLiveSpotsBtn) pushLiveSpotsBtn.addEventListener("click", pushLiveConfigToGas);
   setTimeout(() => {
     if ((editData.config.sheetWebhookUrl || "").trim()) fetchSheetLogs();
   }, 250);
@@ -1052,6 +1097,13 @@ function doPost(e) {
       return ContentService.createTextOutput(JSON.stringify({ ok: true, control: readControl() }))
         .setMimeType(ContentService.MimeType.JSON);
     }
+    if (data.action === "save_live_config") {
+      const cfgSheet = getConfigSheet();
+      const ver = String(Date.now());
+      cfgSheet.getRange(2, 1, 1, 2).setValues([[JSON.stringify(data.liveConfig || {}), ver]]);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, liveConfigVersion: ver }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
 
     const ctrl = readControl();
     const outOfTime = (data.requireAdminStart && (ctrl.status !== "running" || (ctrl.endsAt && Date.now() > ctrl.endsAt)));
@@ -1080,11 +1132,31 @@ function doPost(e) {
   }
 }
 
+function getConfigSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName("設定");
+  if (!sheet) {
+    sheet = ss.insertSheet("設定");
+    sheet.appendRow(["liveConfigJson", "updatedAt"]);
+    sheet.appendRow(["{}", ""]);
+  }
+  return sheet;
+}
+
 function doGet(e) {
   const action = (e && e.parameter && e.parameter.action) || "list";
   const control = readControl();
+  const cfgSheet = getConfigSheet();
+  const cfgRow = cfgSheet.getRange(2, 1, 1, 2).getValues()[0];
+  const liveConfigVersion = String(cfgRow[1] || "");
+  if (action === "config") {
+    let liveConfig = {};
+    try { liveConfig = JSON.parse(String(cfgRow[0] || "{}")); } catch (err) {}
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, liveConfigVersion, liveConfig }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
   if (action === "status") {
-    return ContentService.createTextOutput(JSON.stringify({ ok: true, control }))
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, control, liveConfigVersion }))
       .setMimeType(ContentService.MimeType.JSON);
   }
   const sheet = getOrCreateSheet();
@@ -1107,13 +1179,57 @@ function doGet(e) {
       result: r[10]
     });
   }
-  return ContentService.createTextOutput(JSON.stringify({ ok: true, control, rows }))
+  return ContentService.createTextOutput(JSON.stringify({ ok: true, control, liveConfigVersion, rows }))
     .setMimeType(ContentService.MimeType.JSON);
 }`;
 
 function renderGasCodePreview() {
   const el = document.getElementById("gas-code-preview");
   if (el) el.textContent = GAS_TEMPLATE;
+}
+
+async function pushLiveConfigToGas() {
+  syncSettingsFromDOM();
+  const url = (editData.config.sheetWebhookUrl || "").trim();
+  if (!url) {
+    showToast("「基本設定」にGASのウェブアプリURLを設定してください");
+    return;
+  }
+  if (!confirm("今の場所・配点・ヒント・クイズ・チーム割当を参加者全員のスマホに即時反映しますか？（※アップロードした画像ファイルは除外されます）")) return;
+
+  const slimSpots = (editData.spots || []).map((s) => ({
+    ...s,
+    hintImage: s.hintImage && String(s.hintImage).startsWith("data:") ? "" : (s.hintImage || ""),
+  }));
+  const liveConfig = {
+    config: {
+      durationMinutes: editData.config.durationMinutes,
+      arrivalRadiusMeters: editData.config.arrivalRadiusMeters,
+      allowManualArrivalInSheet: editData.config.allowManualArrivalInSheet,
+      teamAssignments: editData.config.teamAssignments || {},
+    },
+    teams: editData.teams || [],
+    spots: slimSpots,
+    quizzes: editData.quizzes || {},
+  };
+
+  const payload = JSON.stringify({ action: "save_live_config", liveConfig });
+  if (payload.length > 48000) {
+    showToast("データが大きすぎてスプレッドシートに収まりません（文字数を減らしてね）");
+    return;
+  }
+
+  try {
+    await fetch(url, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: payload,
+    });
+    showToast("参加者全員に反映しました！（最大4秒でスマホ側も更新されます）");
+  } catch (e) {
+    showToast("反映に失敗しました（通信状況を確認してね）");
+  }
 }
 
 let lastControlState = null;
