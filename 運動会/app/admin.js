@@ -1399,8 +1399,17 @@ async function sendControlAction(action) {
       window.location.href = "ranking.html";
     }, 600);
   } else {
-    showToast("即時送信しました！");
-    if (url) setTimeout(fetchSheetLogs, 1200);
+    if (action === "full_reset") {
+      const inp = document.getElementById("full-reset-confirm-input");
+      const btn = document.getElementById("ctrl-full-reset-btn");
+      if (inp) inp.value = "";
+      if (btn) btn.disabled = true;
+    }
+    showToast("状態を送信しました（反映確認中…）");
+    if (url) {
+      setTimeout(fetchSheetLogs, 1500);
+      setTimeout(fetchSheetLogs, 3500);
+    }
   }
 }
 
