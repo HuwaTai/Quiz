@@ -201,6 +201,27 @@
       border-color: var(--primary);
       box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
     }
+    .btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+    .unlock-log {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #374151;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .unlock-log-item {
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      color: #166534;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-weight: 600;
+    }
     .toast {
       position: fixed;
       bottom: 20px;
@@ -219,29 +240,35 @@
 </head>
 <body>
   <header>
-    <h1>DS部運動会 ロゲイニング 開発者・運営ページ</h1>
+    <h1>DS部運動会 運営ページ</h1>
     <div class="header-actions">
-      <button class="btn btn-primary" id="save-local-btn">このブラウザに保存</button>
-      <button class="btn btn-success" id="download-data-btn">data.js をダウンロード</button>
+      <a class="btn btn-light" href="ranking.html">ランキング集計</a>
       <a class="btn btn-light" href="index.html">アプリを開く</a>
     </div>
   </header>
 
   <div class="container">
-    <div class="note">
-      <strong>反映のしかた：</strong><br>
-      ・自分のPC／スマホで試すだけ → <strong>「このブラウザに保存」</strong>を押して「アプリを開く」<br>
-      ・当日の参加者みんな（GitHub Pages 等）に反映 → <strong>「data.js をダウンロード」</strong>して <code>app/data.js</code> を上書き
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+      <button class="tab-btn active" data-tab="logs">▶ 当日操作（ここだけ使う）</button>
     </div>
 
-    <div class="tabs">
-      <button class="tab-btn active" data-tab="teams">チーム名・メンバー</button>
-      <button class="tab-btn" data-tab="settings">基本設定</button>
-      <button class="tab-btn" data-tab="spots">スポット・座標</button>
-      <button class="tab-btn" data-tab="quizzes">クイズ内容</button>
-    </div>
+    <details id="setup-tabs-wrap" style="margin-bottom:14px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
+      <summary style="font-size:13px;font-weight:700;color:#4b5563;cursor:pointer;">事前準備・設定メニューを開く（当日は触らなくてOK）</summary>
+      <div class="tabs" style="margin:10px 0 10px;">
+        <button class="tab-btn" data-tab="spots">① 場所指定</button>
+        <button class="tab-btn" data-tab="quizzes">② クイズ作成</button>
+        <button class="tab-btn" data-tab="assign">③ チーム割当・ランダム</button>
+        <button class="tab-btn" data-tab="teams">チーム設定</button>
+        <button class="tab-btn" data-tab="settings">基本設定</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;border-top:1px solid #e5e7eb;padding-top:10px;">
+        <button class="btn btn-primary" id="save-local-btn">このブラウザに保存</button>
+        <button class="btn btn-success" id="download-data-btn">data.js をダウンロード</button>
+        <span style="font-size:11px;color:#6b7280;">本番反映は「data.js をダウンロード」して <code>app/data.js</code> を上書き</span>
+      </div>
+    </details>
 
-    <section id="panel-teams" class="panel active">
+    <section id="panel-teams" class="panel">
       <div id="teams-container"></div>
       <button class="btn btn-light" id="add-team-btn">＋ チームを追加</button>
     </section>
@@ -278,6 +305,22 @@
             <label>マップ中心 経度</label>
             <input type="number" step="0.0001" id="cfg-lng">
           </div>
+        </div>
+        <div class="field" style="margin-top:10px;">
+          <label>Google スプレッドシート連携URL（GASのウェブアプリURL・任意）</label>
+          <input type="text" id="cfg-sheet-url" placeholder="GASのウェブアプリURLを貼り付け">
+          <p style="margin:4px 0 0;font-size:12px;color:#6b7280;">設定すると、回答と点数だけがスプレッドシートへ自動送信されます（GPS・写真は送りません）。</p>
+        </div>
+        <div class="field" style="margin-top:10px;">
+          <label>リアルタイム即時同期トピック（ntfy.sh・アカウント不要）</label>
+          <input type="text" id="cfg-ntfy-topic" placeholder="ds-undokai-okadai-2026-sync">
+          <p style="margin:4px 0 0;font-size:12px;color:#6b7280;">推測されにくい英数字にすると安心です。開始・結果公開・順位めくりが0.2秒ほどで全員の画面に届きます。</p>
+        </div>
+        <div class="field" style="margin-top:8px;">
+          <label class="check-chip" style="display:inline-flex;">
+            <input type="checkbox" id="cfg-require-start">
+            運営が「スタート」を押すまで地図を見られないようにする（GAS連携時）
+          </label>
         </div>
         <div class="field" style="margin-top:8px;">
           <label class="check-chip" style="display:inline-flex;">
@@ -334,6 +377,132 @@
         <button type="button" class="btn btn-primary" id="add-quiz-btn">＋ クイズを追加</button>
       </div>
       <div id="quizzes-container"></div>
+    </section>
+
+    <section id="panel-assign" class="panel">
+      <div class="card">
+        <h3>
+          <span>③ クイズ × チームの割り当て</span>
+          <span style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-light" id="assign-all-on-btn">全チェック</button>
+            <button type="button" class="btn btn-light" id="assign-all-off-btn">全解除</button>
+          </span>
+        </h3>
+        <p style="margin:0 0 10px;font-size:12px;color:#6b7280;">行＝クイズ、列＝チームです。チェックを入れたあと下のボタンを押すと、<strong>なるべく他チームとスポットが被らないように</strong>自動でランダム紐付けします。</p>
+        <div id="assign-matrix" style="overflow-x:auto;"></div>
+        <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" id="run-random-assign-btn">なるべく被らないようにランダムで紐付け</button>
+          <button type="button" class="btn btn-danger" id="clear-random-assign-btn">ランダム割当をクリア</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>割り当て結果プレビュー（スポット被りチェック）</h3>
+        <div id="assign-preview" style="overflow-x:auto;"></div>
+      </div>
+    </section>
+
+    <section id="panel-logs" class="panel active">
+      <div class="card">
+        <h3>
+          <span>今の状態</span>
+          <span id="ctrl-status-badge" style="font-size:12px;padding:4px 10px;border-radius:999px;background:#e5e7eb;color:#111827;">確認中…</span>
+        </h3>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin-bottom:12px;">
+          <div id="ctrl-next-guide" style="font-size:13px;font-weight:700;color:#111827;">状態を読み込み中です…</div>
+          <div id="ctrl-timer-display" style="font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;color:#111827;">--:--</div>
+        </div>
+        <div class="grid-2" style="gap:8px;margin-bottom:8px;">
+          <button type="button" class="btn btn-success" id="ctrl-start-btn" style="justify-content:center;padding:14px;font-size:15px;">① スタート！</button>
+          <button type="button" class="btn btn-danger" id="ctrl-stop-btn" style="justify-content:center;padding:14px;font-size:15px;">② 強制終了</button>
+        </div>
+        <div class="grid-2" style="gap:8px;">
+          <button type="button" class="btn btn-primary" id="ctrl-show-rank-btn" style="justify-content:center;padding:14px;font-size:15px;">③ 結果をみんなに公開！</button>
+          <button type="button" class="btn btn-light" id="ctrl-hide-rank-btn" style="justify-content:center;padding:12px;">結果を非表示に戻す</button>
+        </div>
+        <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+          <label class="check-chip" style="margin:0;font-size:11px;">
+            <input type="checkbox" id="ctrl-override-lock">
+            状態に関係なく全ボタンを押せるようにする
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>到着済みにする（GPSズレ救済）</h3>
+        <div class="grid-2" style="gap:8px;margin-bottom:8px;">
+          <select id="help-team-select"></select>
+          <select id="help-spot-select"></select>
+        </div>
+        <button type="button" class="btn btn-primary" id="help-unlock-btn" style="width:100%;justify-content:center;padding:12px;font-size:14px;">到着済みにする（問題を開放）</button>
+        <div id="help-unlock-history" class="unlock-log"></div>
+      </div>
+
+      <div class="card">
+        <h3>
+          <span>現在のスコア</span>
+          <span style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <label class="check-chip" style="margin:0;cursor:pointer;">
+              <input type="checkbox" id="logs-auto-refresh">
+              自動更新
+            </label>
+            <button type="button" class="btn btn-primary" id="logs-refresh-btn">更新</button>
+          </span>
+        </h3>
+        <div id="logs-status" style="font-size:12px;color:#6b7280;margin-bottom:8px;"></div>
+        <div id="logs-summary" style="overflow-x:auto;"></div>
+      </div>
+
+      <div class="card" style="padding:12px 16px;">
+        <details>
+          <summary style="font-size:13px;font-weight:700;cursor:pointer;">点数を手動で付与する（救済・ボーナス）</summary>
+          <div style="margin-top:12px;">
+            <div class="grid-2" style="gap:8px;margin-bottom:8px;">
+              <select id="award-team-select"></select>
+              <input type="number" id="award-pts-input" value="10" min="-100" max="200" step="1" placeholder="点数（pt）">
+            </div>
+            <input type="text" id="award-memo-input" placeholder="メモ（例：救済ポイント・ボーナス）" style="margin-bottom:8px;">
+            <button type="button" class="btn btn-success" id="award-pts-btn" style="width:100%;justify-content:center;">点数を付与する</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="card" style="padding:12px 16px;">
+        <details>
+          <summary style="font-size:13px;font-weight:700;cursor:pointer;">回答ログ一覧を見る</summary>
+          <div id="logs-table" style="overflow-x:auto;margin-top:10px;"></div>
+        </details>
+      </div>
+
+      <div class="card" style="padding:12px 16px;">
+        <details>
+          <summary style="font-size:13px;font-weight:700;color:#dc2626;cursor:pointer;">リセット操作（テスト後・やり直し用）</summary>
+          <div style="margin-top:12px;">
+            <div style="margin-bottom:12px;">
+              <button type="button" class="btn btn-light" id="ctrl-reset-btn">待機中に戻す（ログは残す）</button>
+            </div>
+            <div style="border-top:1px solid #fee2e2;padding-top:10px;">
+              <p style="margin:0 0 6px;font-size:12px;color:#b91c1c;font-weight:700;">※ 回答ログとスコアを全消去します。押すには下に「リセット」と入力：</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="text" id="full-reset-confirm-input" placeholder="リセット" style="flex:1;min-width:140px;">
+                <button type="button" class="btn btn-danger" id="ctrl-full-reset-btn" disabled>ゲーム完全リセット</button>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="card" style="padding:12px 16px;">
+        <details>
+          <summary style="font-size:13px;font-weight:700;cursor:pointer;">GASコード（初期設定・更新時のみ）</summary>
+          <div style="margin-top:10px;">
+            <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+              <button type="button" class="btn btn-light" id="copy-gas-btn">コードをコピー</button>
+            </div>
+            <pre id="gas-code-preview" style="margin:0;padding:12px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;font-size:12px;overflow-x:auto;white-space:pre;"></pre>
+          </div>
+        </details>
+      </div>
     </section>
   </div>
 

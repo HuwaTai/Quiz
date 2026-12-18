@@ -19,7 +19,16 @@ let activeQuizzes = QUIZZES;
     const raw = localStorage.getItem(CONFIG_OVERRIDE_KEY);
     if (!raw) return;
     const parsed = JSON.parse(raw);
-    if (parsed.config) activeConfig = { ...activeConfig, ...parsed.config };
+    if (parsed.config) {
+      const merged = { ...activeConfig, ...parsed.config };
+      if (!merged.sheetWebhookUrl && APP_CONFIG.sheetWebhookUrl) {
+        merged.sheetWebhookUrl = APP_CONFIG.sheetWebhookUrl;
+      }
+      if (!merged.ntfyTopic && APP_CONFIG.ntfyTopic) {
+        merged.ntfyTopic = APP_CONFIG.ntfyTopic;
+      }
+      activeConfig = merged;
+    }
     if (Array.isArray(parsed.teams) && parsed.teams.length > 0) activeTeams = parsed.teams;
     if (Array.isArray(parsed.spots)) activeSpots = parsed.spots;
     if (parsed.quizzes) activeQuizzes = parsed.quizzes;
@@ -44,7 +53,76 @@ let timerInterval = null;
 let gpsWatchId = null;
 let lastCoords = null;
 let autoOpenedSpotIds = new Set();
+let currentOpenSpotId = null;
 let fiveMinAlerted = false;
+let controlPollTimer = null;
+let eventControl = {
+  status: "idle", // "idle" | "waiting" | "running" | "ended"
+  startedAt: null,
+  endsAt: null,
+  showRanking: false,
+};
+let rankingOverlayDismissed = false;
+
+async function openPublicRankingBoard() {
+  const url = (activeConfig.sheetWebhookUrl || "").trim();
+  const ov = document.getElementById("result-overlay");
+  const board = document.getElementById("public-ranking-board");
+  if (!ov || !board || !url) return;
+  ov.classList.remove("hidden");
+  board.innerHTML = `<div style="font-size:13px;font-weight:700;text-align:center;color:#666;">集計中…</div>`;
+  try {
+    const res = await fetch(url);
+    const json = await res.json();
+    const rows = Array.isArray(json.rows) ? json.rows : [];
+    const totals = {};
+    activeTeams.forEach((t) => (totals[t.id] = { id: t.id, name: t.name, score: 0 }));
+    rows.forEach((r) => {
+      const team = activeTeams.find((t) => t.id === r.teamId || t.name === r.teamName);
+      if (team) totals[team.id].score += Number(r.earned) || 0;
+    });
+    const list = Object.values(totals).sort((a, b) => b.score - a.score);
+    let rank = 1;
+    const ranked = list.map((item, idx) => {
+      if (idx > 0 && item.score < list[idx - 1].score) rank = idx + 1;
+      return { ...item, rank };
+    });
+
+    // 3 → 2 → 1 カウントダウン演出（紙吹雪なし・シャープ）
+    for (const num of ["3", "2", "1"]) {
+      board.innerHTML = `<div class="pub-countdown">${num}</div>`;
+      if (navigator.vibrate) navigator.vibrate(40);
+      await new Promise((r) => setTimeout(r, 620));
+    }
+    if (navigator.vibrate) navigator.vibrate([120, 60, 180]);
+
+    const myEntry = ranked.find((x) => x.id === state.teamId);
+    const heroHtml = myEntry
+      ? `
+        <div class="my-rank-hero">
+          <div class="my-rank-hero-label">${myEntry.rank === 1 ? "WINNER / YOUR TEAM" : "YOUR TEAM"}</div>
+          <div class="my-rank-hero-val">第${myEntry.rank}位<span>${myEntry.score} PT</span></div>
+        </div>`
+      : "";
+
+    const rowsHtml = ranked
+      .map((item, idx) => {
+        const delay = (ranked.length - 1 - idx) * 140;
+        const isMe = item.id === state.teamId;
+        return `
+          <div class="pub-rank-row animated ${item.rank === 1 ? "first" : ""} ${isMe ? "is-me" : ""}" style="animation-delay:${delay}ms;">
+            <div class="pub-rank-num">${item.rank}</div>
+            <div class="pub-rank-team">${item.name}</div>
+            <div class="pub-rank-score">${item.score}<span>PT</span></div>
+          </div>`;
+      })
+      .join("");
+
+    board.innerHTML = heroHtml + rowsHtml;
+  } catch (e) {
+    board.innerHTML = `<div style="font-size:13px;font-weight:700;text-align:center;color:#dc2626;">読み込みに失敗しました</div>`;
+  }
+}
 
 const CAMERA_ICON_SVG = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`;
 
@@ -80,7 +158,37 @@ function getTeam() {
 
 function getAssignedSpots() {
   if (!state.teamId) return [];
+  const assignments = activeConfig.teamAssignments && activeConfig.teamAssignments[state.teamId];
+  if (Array.isArray(assignments) && assignments.length > 0) {
+    return assignments
+      .map((item) => {
+        const baseSpot = activeSpots.find((s) => s.id === item.spotId);
+        if (!baseSpot) return null;
+        return { ...baseSpot, quizId: item.quizId };
+      })
+      .filter(Boolean);
+  }
   return activeSpots.filter((s) => !s.assignedTeams?.length || s.assignedTeams.includes(state.teamId));
+}
+
+function getAssignedSpotById(spotId) {
+  return getAssignedSpots().find((s) => s.id === spotId) || activeSpots.find((s) => s.id === spotId) || null;
+}
+
+function isWithinPlayTime() {
+  if (activeConfig.requireAdminStart && (activeConfig.sheetWebhookUrl || "").trim()) {
+    if (eventControl.status !== "running") return false;
+    if (eventControl.endsAt && Date.now() > eventControl.endsAt) return false;
+  }
+  if (state.remainingSec <= 0) return false;
+  return true;
+}
+
+function updateTimeupBar() {
+  const bar = document.getElementById("timeup-bar");
+  if (!bar) return;
+  const out = !isWithinPlayTime() && !(activeConfig.requireAdminStart && (activeConfig.sheetWebhookUrl || "").trim() && eventControl.status === "waiting");
+  bar.classList.toggle("hidden", !out);
 }
 
 function renderTeamSelector() {
@@ -115,13 +223,269 @@ function startAppWithTeam(teamId, showWelcome) {
   document.getElementById("team-pill-dot").style.background = team.color;
   document.getElementById("team-pill-name").textContent = team.name;
   document.getElementById("score-team-label").textContent = team.name;
+  const waitName = document.getElementById("waiting-team-name");
+  if (waitName) waitName.textContent = team.name;
   updateScoreUI();
   updateTimerUI();
   initMap();
   renderMapMarkers();
   renderSpotList();
   renderSummary();
+  setupAdminControlPolling();
+  updateTimeupBar();
   if (showWelcome) showToast(`${team.name} スタート！`);
+}
+
+let ntfyEventSource = null;
+let ntfyPollTimer = null;
+const processedNtfyIds = new Set();
+
+function stopNtfyListen() {
+  if (ntfyEventSource) {
+    try { ntfyEventSource.close(); } catch (e) {}
+    ntfyEventSource = null;
+  }
+  if (ntfyPollTimer) {
+    clearInterval(ntfyPollTimer);
+    ntfyPollTimer = null;
+  }
+}
+
+async function catchUpRecentNtfy(since = "30m") {
+  const topic = (activeConfig.ntfyTopic || "").trim();
+  if (!topic) return;
+  try {
+    const res = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}/json?poll=1&since=${since}`, { cache: "no-store" });
+    const text = await res.text();
+    if (!text.trim()) return;
+    text.trim().split("\n").forEach((line) => {
+      try {
+        const outer = JSON.parse(line);
+        if (outer.event !== "message" || !outer.message || processedNtfyIds.has(outer.id)) return;
+        processedNtfyIds.add(outer.id);
+        const msg = JSON.parse(outer.message);
+        if (msg.action === "unlock_spot" || msg.action === "manual_score") {
+          handleRealtimeControl(msg, true);
+        }
+      } catch (e) {}
+    });
+  } catch (e) {}
+}
+
+function startNtfyListen() {
+  stopNtfyListen();
+  const topic = (activeConfig.ntfyTopic || "").trim();
+  if (!topic) return;
+  catchUpRecentNtfy("30m");
+  ntfyPollTimer = setInterval(() => catchUpRecentNtfy("10m"), 3000);
+  if (!("EventSource" in window)) return;
+  try {
+    ntfyEventSource = new EventSource(`https://ntfy.sh/${encodeURIComponent(topic)}/sse`);
+    ntfyEventSource.onmessage = (ev) => {
+      try {
+        const outer = JSON.parse(ev.data);
+        if (outer.event !== "message" || !outer.message || processedNtfyIds.has(outer.id)) return;
+        processedNtfyIds.add(outer.id);
+        const msg = JSON.parse(outer.message);
+        handleRealtimeControl(msg, false);
+      } catch (e) {}
+    };
+  } catch (e) {}
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.teamId) catchUpRecentNtfy();
+});
+
+function handleRealtimeControl(msg, isCatchUp = false) {
+  if (!msg || !msg.action) return;
+  const waitEl = document.getElementById("waiting-overlay");
+  if (msg.action === "start") {
+    const mins = Math.max(1, Number(msg.durationMinutes) || activeConfig.durationMinutes || 30);
+    eventControl.status = "running";
+    eventControl.startedAt = Number(msg.startedAt) || Date.now();
+    eventControl.endsAt = Number(msg.endsAt) || (Date.now() + mins * 60 * 1000);
+    eventControl.showRanking = false;
+    if (waitEl) waitEl.classList.add("hidden");
+    const left = Math.max(0, Math.round((eventControl.endsAt - Date.now()) / 1000));
+    state.remainingSec = left;
+    if (!state.timerRunning && left > 0) toggleTimer();
+    updateTimerUI();
+    updateTimeupBar();
+    if (map) setTimeout(() => map.invalidateSize(), 120);
+    showToast("スタート！");
+  } else if (msg.action === "stop") {
+    eventControl.status = "ended";
+    state.remainingSec = 0;
+    if (timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+      state.timerRunning = false;
+    }
+    if (waitEl) waitEl.classList.add("hidden");
+    updateTimerUI();
+    updateTimeupBar();
+    showToast("終了！お疲れさまでした！");
+  } else if (msg.action === "reset") {
+    eventControl.status = "waiting";
+    eventControl.showRanking = false;
+    if (activeConfig.requireAdminStart && waitEl) waitEl.classList.remove("hidden");
+    updateTimeupBar();
+  } else if (msg.action === "full_reset") {
+    eventControl.status = "waiting";
+    eventControl.showRanking = false;
+    if (msg.resetId) state.lastResetId = String(msg.resetId);
+    rankingOverlayDismissed = false;
+    resetProgress(false);
+    if (activeConfig.requireAdminStart && waitEl) waitEl.classList.remove("hidden");
+    showToast("ゲームがリセットされました");
+  } else if (msg.action === "show_ranking") {
+    eventControl.showRanking = true;
+    if (!window.location.search.includes("no_redirect=1")) {
+      window.location.href = "ranking.html?from=app";
+    }
+  } else if (msg.action === "hide_ranking") {
+    eventControl.showRanking = false;
+    rankingOverlayDismissed = false;
+    const resOv = document.getElementById("result-overlay");
+    if (resOv) resOv.classList.add("hidden");
+  } else if (msg.action === "unlock_spot") {
+    const targetMatch = msg.teamId === "all" || msg.teamId === state.teamId;
+    if (targetMatch && msg.spotId) {
+      const newlyArrived = !state.arrivedSpotIds.includes(msg.spotId);
+      if (newlyArrived) {
+        state.arrivedSpotIds.push(msg.spotId);
+        saveState();
+        renderMapMarkers();
+        renderSpotList();
+        if (!isCatchUp && navigator.vibrate) navigator.vibrate([150, 80, 150]);
+      }
+      if (!isCatchUp || newlyArrived) {
+        const sp = getAssignedSpotById(msg.spotId);
+        showToast(`「${sp ? sp.name : "スポット"}」が到着済みになりました！`);
+      }
+      if (!state.answered[msg.spotId] && (!isCatchUp || currentOpenSpotId === msg.spotId)) {
+        openSpotSheet(msg.spotId);
+      }
+    }
+  } else if (msg.action === "manual_score") {
+    if (msg.teamId === state.teamId && Number.isFinite(Number(msg.points))) {
+      const pts = Number(msg.points);
+      const memo = msg.memo || "運営による調整";
+      const key = `manual_${msg.txId || Date.now()}`;
+      if (!state.answered[key]) {
+        state.score += pts;
+        state.answered[key] = { earned: pts, comment: memo, detail: memo, label: "運営付与" };
+        saveState();
+        updateScoreUI();
+        renderSummary();
+        showToast(`運営から ${pts >= 0 ? "+" : ""}${pts}PT が反映されました！`);
+      }
+    }
+  }
+}
+
+function setupAdminControlPolling() {
+  if (controlPollTimer) {
+    clearInterval(controlPollTimer);
+    controlPollTimer = null;
+  }
+  startNtfyListen();
+  const url = (activeConfig.sheetWebhookUrl || "").trim();
+  const waitEl = document.getElementById("waiting-overlay");
+  if (!url) {
+    if (!activeConfig.requireAdminStart && waitEl) waitEl.classList.add("hidden");
+    return;
+  }
+  if (!activeConfig.requireAdminStart && waitEl) {
+    waitEl.classList.add("hidden");
+  }
+  pollEventControl();
+  controlPollTimer = setInterval(pollEventControl, 4000);
+}
+
+async function pollEventControl() {
+  const url = (activeConfig.sheetWebhookUrl || "").trim();
+  const waitEl = document.getElementById("waiting-overlay");
+  const waitText = document.getElementById("waiting-text");
+  if (!url) {
+    if (waitEl) waitEl.classList.add("hidden");
+    return;
+  }
+  try {
+    const res = await fetch(`${url}?action=status&t=${Date.now()}`, { cache: "no-store" });
+    const json = await res.json();
+    const ctrl = json.control || {};
+    eventControl.status = ctrl.status || "waiting";
+    eventControl.startedAt = ctrl.startedAt ? Number(ctrl.startedAt) : null;
+    eventControl.endsAt = ctrl.endsAt ? Number(ctrl.endsAt) : null;
+    eventControl.showRanking = Boolean(ctrl.showRanking);
+
+    // 運営が「ゲーム完全リセット」を押したら、端末内のテストスコアも自動クリア
+    if (ctrl.resetId && state.lastResetId !== ctrl.resetId) {
+      const hadOldData = state.score > 0 || Object.keys(state.answered || {}).length > 0 || (state.arrivedSpotIds || []).length > 0;
+      state.lastResetId = ctrl.resetId;
+      rankingOverlayDismissed = false;
+      resetProgress(false);
+      if (hadOldData) showToast("ゲームがリセットされました");
+    }
+
+    // GAS保存済みの遠隔到着開放（ntfy.shが届かない環境でも確実に反映）
+    if (Array.isArray(ctrl.unlocks)) {
+      ctrl.unlocks.forEach((u) => {
+        if (!u || !u.spotId) return;
+        const match = u.teamId === "all" || u.teamId === state.teamId;
+        if (match && !state.arrivedSpotIds.includes(u.spotId)) {
+          handleRealtimeControl({ action: "unlock_spot", teamId: u.teamId, spotId: u.spotId }, true);
+        }
+      });
+    }
+
+    if (eventControl.showRanking) {
+      if (!window.location.search.includes("no_redirect=1")) {
+        window.location.href = "ranking.html?from=app";
+        return;
+      }
+    } else {
+      rankingOverlayDismissed = false;
+      const resOv = document.getElementById("result-overlay");
+      if (resOv) resOv.classList.add("hidden");
+    }
+
+    if (activeConfig.requireAdminStart) {
+      if (eventControl.status === "running") {
+        if (waitEl) waitEl.classList.add("hidden");
+        if (eventControl.endsAt) {
+          const left = Math.max(0, Math.round((eventControl.endsAt - Date.now()) / 1000));
+          state.remainingSec = left;
+          if (!state.timerRunning && left > 0) toggleTimer();
+          updateTimerUI();
+        }
+        if (map) setTimeout(() => map.invalidateSize(), 120);
+      } else if (eventControl.status === "ended") {
+        if (waitEl) waitEl.classList.add("hidden");
+        state.remainingSec = 0;
+        if (timerInterval) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+          state.timerRunning = false;
+        }
+        updateTimerUI();
+      } else {
+        if (waitEl) waitEl.classList.remove("hidden");
+        if (waitText) waitText.textContent = "運営がスタートを押すと、自動でマップが開きます。";
+      }
+    } else if (waitEl) {
+      waitEl.classList.add("hidden");
+    }
+    updateTimeupBar();
+  } catch (e) {
+    if (activeConfig.requireAdminStart && eventControl.status === "idle") {
+      eventControl.status = "waiting";
+      if (waitEl) waitEl.classList.remove("hidden");
+      if (waitText) waitText.textContent = "開始状態を確認中…電波のいいところで「状態を更新」を押してください。";
+    }
+  }
 }
 
 function initMap() {
@@ -205,13 +569,21 @@ function renderSpotList() {
     btn.className = `spot-card ${done ? "done" : ""}`;
     btn.innerHTML = `
       <div class="spot-thumb ${spot.hintImage ? "zoomable" : ""}">
-        ${spot.hintImage ? `<img src="${spot.hintImage}" alt="${spot.name}">` : CAMERA_ICON_SVG}
+        ${
+          spot.hintImage
+            ? `<img src="${spot.hintImage}" alt="${spot.name}">`
+            : `<div style="width:100%;height:100%;background:${done ? "#111111" : "#97DB1D"};color:${done ? "#97DB1D" : "#111111"};display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:'Josefin Sans',sans-serif;font-weight:700;line-height:1;">${
+                done
+                  ? '<span style="font-size:24px;">✓</span>'
+                  : `<span style="font-size:22px;">${spot.points}</span><span style="font-size:10px;margin-top:2px;">PT</span>`
+              }</div>`
+        }
       </div>
       <div class="spot-meta">
         <div class="spot-card-name">${spot.name}</div>
         <div class="spot-card-row">
           <span class="pill-pts">${spot.points}pt</span>
-          <span class="pill-status ${done ? "done" : ""}">${done ? "クリア済み" : "未クリア"}</span>
+          <span class="pill-status ${done ? "done" : ""}">${done ? "クリア済み" : state.arrivedSpotIds.includes(spot.id) ? "到着済み" : "未クリア"}</span>
         </div>
       </div>
     `;
@@ -243,8 +615,8 @@ function renderSummary() {
     row.className = "history-row";
     row.innerHTML = `
       <div class="history-main">
-        <span>${spot ? spot.name : spotId}</span>
-        <span class="history-pts">+${h.earned}PT</span>
+        <span>${spot ? spot.name : h.label || "運営付与"}</span>
+        <span class="history-pts">${h.earned >= 0 ? "+" : ""}${h.earned}PT</span>
       </div>
       ${h.detail ? `<div class="history-detail">${h.detail}</div>` : ""}
     `;
@@ -297,6 +669,7 @@ function updateTimerUI() {
   el.textContent = `${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
   el.classList.toggle("urgent", state.remainingSec <= 300 && state.remainingSec > 0);
   updateMeetingPin();
+  updateTimeupBar();
 }
 
 function toggleTimer() {
@@ -402,8 +775,9 @@ function isSelfTeamAnswer(quiz) {
 
 // スポット／クイズ表示
 function openSpotSheet(spotId) {
-  const spot = activeSpots.find((s) => s.id === spotId);
+  const spot = getAssignedSpotById(spotId);
   if (!spot) return;
+  currentOpenSpotId = spotId;
 
   const backdrop = document.getElementById("modal-backdrop");
   const body = document.getElementById("sheet-body");
@@ -432,10 +806,19 @@ function openSpotSheet(spotId) {
   if (!arrived) {
     body.innerHTML = `
       <span class="quiz-badge">${spot.points}pt</span>
-      <div class="hint-photo-box" id="hint-photo-box" ${spot.hintImage ? 'style="cursor:zoom-in;"' : ""}>
-        ${spot.hintImage ? `<img src="${spot.hintImage}" alt="${spot.name}">` : `${CAMERA_ICON_SVG}<div style="margin-top:6px;">写真未設定</div>`}
-      </div>
-      ${spot.hintText ? `<p style="font-size:14px;font-weight:700;margin:0 0 14px;line-height:1.5;">${spot.hintText}</p>` : ""}
+      ${
+        spot.hintImage
+          ? `<div class="hint-photo-box" id="hint-photo-box" style="cursor:zoom-in;"><img src="${spot.hintImage}" alt="${spot.name}"></div>`
+          : ""
+      }
+      ${
+        spot.hintText
+          ? `<div style="border:2px solid #111111;border-left:6px solid #97DB1D;background:#f7f8f5;padding:12px 14px;margin:0 0 14px;">
+              <div style="font-family:'Josefin Sans',sans-serif;font-size:11px;font-weight:700;letter-spacing:0.12em;color:#5B9E18;margin-bottom:4px;">HINT</div>
+              <p style="font-size:14px;font-weight:700;margin:0;line-height:1.5;color:#111111;">${spot.hintText}</p>
+            </div>`
+          : `<p style="font-size:13px;font-weight:700;margin:0 0 14px;color:#666;">マップのピンを頼りにこの場所を探そう！</p>`
+      }
       ${activeConfig.allowManualArrivalInSheet ? `<button class="btn-primary" id="manual-arrive-btn">到着した！</button>` : ""}
     `;
     const photoBox = document.getElementById("hint-photo-box");
@@ -570,19 +953,31 @@ function renderQuiz(spot, quiz, body) {
 }
 
 function finishQuestion(spot, earned, comment, isGood, body, inlineResult = false, detail = "") {
+  const within = isWithinPlayTime();
+  const actualEarned = within ? earned : 0;
+  const resultComment = within ? comment : `時間外のためスコアは入りません（${comment || "終了"}）`;
+  if (!within) {
+    updateTimeupBar();
+    showToast("時間外のためスコアは入りません");
+  }
   if (!state.answered[spot.id]) {
-    state.score += earned;
-    state.answered[spot.id] = { earned, comment, detail };
-    saveState();
-    updateScoreUI();
-    renderMapMarkers();
-    renderSpotList();
-    renderSummary();
+    if (within) {
+      state.score += actualEarned;
+      state.answered[spot.id] = { earned: actualEarned, comment: resultComment, detail };
+      saveState();
+      updateScoreUI();
+      renderMapMarkers();
+      renderSpotList();
+      renderSummary();
+      sendAnswerToSheet(spot, actualEarned, isGood, detail);
+    } else {
+      sendAnswerToSheet(spot, 0, false, `【時間外】${detail}`);
+    }
   }
   const html = `
-    <div class="result-card ${isGood ? "" : "wrong"}">
-      <div class="result-pts">+${earned}PT</div>
-      ${comment ? `<div class="result-comment">${comment}</div>` : ""}
+    <div class="result-card ${within && isGood ? "" : "wrong"}">
+      <div class="result-pts">${within ? `+${actualEarned}PT` : "0PT"}</div>
+      ${resultComment ? `<div class="result-comment">${resultComment}</div>` : ""}
     </div>
     <button class="btn-secondary" id="sheet-close-after">マップに戻る</button>
   `;
@@ -595,6 +990,34 @@ function finishQuestion(spot, earned, comment, isGood, body, inlineResult = fals
   }
   const closeBtn = body.querySelector("#sheet-close-after");
   if (closeBtn) closeBtn.addEventListener("click", closeSheet);
+}
+
+// 回答と点数のみを Google スプレッドシート（GAS）へ送信（GPS・写真は送らない）
+function sendAnswerToSheet(spot, earned, isGood, detail) {
+  const url = (activeConfig.sheetWebhookUrl || "").trim();
+  if (!url) return;
+  const team = getTeam();
+  const quiz = activeQuizzes[spot.quizId];
+  const payload = {
+    timestamp: new Date().toISOString(),
+    teamId: team ? team.id : state.teamId || "",
+    teamName: team ? team.name : "",
+    spotId: spot.id,
+    spotName: spot.name,
+    quizId: spot.quizId || "",
+    quizTitle: (quiz && (quiz.title || quiz.category)) || "",
+    detail: detail || "",
+    earned,
+    totalScore: state.score,
+    result: isGood ? "OK" : "MISS",
+    requireAdminStart: Boolean(activeConfig.requireAdminStart),
+  };
+  fetch(url, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload),
+  }).catch(() => {});
 }
 
 // 写真拡大ライトボックス
@@ -644,6 +1067,7 @@ function importState() {
 }
 
 function closeSheet() {
+  currentOpenSpotId = null;
   document.getElementById("modal-backdrop").classList.add("hidden");
 }
 
@@ -680,6 +1104,22 @@ function bindEvents() {
   document.getElementById("team-pill").addEventListener("click", () => {
     document.getElementById("team-overlay").classList.remove("hidden");
   });
+  const waitRefresh = document.getElementById("waiting-refresh-btn");
+  if (waitRefresh) waitRefresh.addEventListener("click", () => pollEventControl());
+  const waitTeam = document.getElementById("waiting-change-team-btn");
+  if (waitTeam) {
+    waitTeam.addEventListener("click", () => {
+      document.getElementById("waiting-overlay").classList.add("hidden");
+      document.getElementById("team-overlay").classList.remove("hidden");
+    });
+  }
+  const resClose = document.getElementById("result-overlay-close-btn");
+  if (resClose) {
+    resClose.addEventListener("click", () => {
+      rankingOverlayDismissed = true;
+      document.getElementById("result-overlay").classList.add("hidden");
+    });
+  }
   document.getElementById("timer-btn").addEventListener("click", toggleTimer);
   document.getElementById("gps-toggle-btn").addEventListener("click", toggleGPS);
   document.getElementById("map-reset-btn").addEventListener("click", fitAllSpots);

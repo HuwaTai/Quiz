@@ -38,9 +38,20 @@
       <div class="team-label">SELECT TEAM</div>
       <div id="team-grid" class="team-grid"></div>
       <div class="footer-links">
-        <a href="ranking.html" class="admin-link">ランキング集計</a>
         <a href="admin.html" class="admin-link">運営・設定ページ</a>
       </div>
+    </div>
+  </div>
+
+  <!-- 開始待機オーバーレイ（運営がスタートを押すまで表示） -->
+  <div id="waiting-overlay" class="waiting-overlay hidden">
+    <div class="waiting-card">
+      <div class="waiting-badge">STANDBY</div>
+      <div class="waiting-team" id="waiting-team-name">チーム</div>
+      <h2 class="waiting-title">開始待機中</h2>
+      <p class="waiting-text" id="waiting-text">運営がスタートを押すと、自動でマップが開きます。</p>
+      <button id="waiting-refresh-btn" class="btn-primary">状態を更新</button>
+      <button id="waiting-change-team-btn" class="btn-secondary" style="margin-top:8px;">チームを選び直す</button>
     </div>
   </div>
 
@@ -63,6 +74,10 @@
     <div id="alert-bar" class="alert-bar hidden">
       <span>残り5分！集合場所へ戻ろう</span>
       <button id="focus-meeting-btn" class="alert-btn">集合場所を見る</button>
+    </div>
+
+    <div id="timeup-bar" class="alert-bar timeup-bar hidden">
+      <span>時間外のため、ここからの回答はスコアに入りません</span>
     </div>
 
     <main class="main-area">
@@ -117,6 +132,16 @@
         <span>スコア</span>
       </button>
     </nav>
+  </div>
+
+  <!-- 結果発表オーバーレイ（運営が公開したタイミングで表示） -->
+  <div id="result-overlay" class="waiting-overlay hidden">
+    <div class="waiting-card result-board-card">
+      <div class="waiting-badge">FINAL RESULT</div>
+      <h2 class="waiting-title" style="margin-bottom:14px;">結果発表</h2>
+      <div id="public-ranking-board" class="public-ranking-board"></div>
+      <button id="result-overlay-close-btn" class="btn-secondary" style="margin-top:14px;">閉じる</button>
+    </div>
   </div>
 
   <!-- スポット詳細／クイズ モーダル -->

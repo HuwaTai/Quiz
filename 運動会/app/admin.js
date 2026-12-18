@@ -47,6 +47,13 @@ function bindTabs() {
       if (btn.dataset.tab === "spots") {
         initAdminMap();
         setTimeout(() => adminMap.invalidateSize(), 120);
+      } else if (btn.dataset.tab === "assign") {
+        renderAssignMatrix();
+        renderAssignPreview();
+      } else if (btn.dataset.tab === "logs") {
+        renderGasCodePreview();
+        refreshRescueSelectors();
+        fetchSheetLogs();
       }
     });
   });
@@ -66,6 +73,11 @@ function renderSettings() {
   document.getElementById("cfg-tile").value = editData.config.mapTile || "gsi_pale";
   document.getElementById("cfg-lat").value = editData.config.mapCenter[0];
   document.getElementById("cfg-lng").value = editData.config.mapCenter[1];
+  document.getElementById("cfg-sheet-url").value = editData.config.sheetWebhookUrl || "";
+  const ntfyEl = document.getElementById("cfg-ntfy-topic");
+  if (ntfyEl) ntfyEl.value = editData.config.ntfyTopic || "";
+  const reqEl = document.getElementById("cfg-require-start");
+  if (reqEl) reqEl.checked = Boolean(editData.config.requireAdminStart);
   document.getElementById("cfg-manual").checked = Boolean(editData.config.allowManualArrivalInSheet);
 }
 
@@ -79,6 +91,11 @@ function syncSettingsFromDOM() {
   if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
     editData.config.mapCenter = [lat, lng];
   }
+  editData.config.sheetWebhookUrl = document.getElementById("cfg-sheet-url").value.trim();
+  const ntfyEl = document.getElementById("cfg-ntfy-topic");
+  if (ntfyEl) editData.config.ntfyTopic = ntfyEl.value.trim();
+  const reqEl = document.getElementById("cfg-require-start");
+  if (reqEl) editData.config.requireAdminStart = reqEl.checked;
   editData.config.allowManualArrivalInSheet = document.getElementById("cfg-manual").checked;
 }
 
@@ -670,6 +687,844 @@ function bindActions() {
     renderAll();
     showToast("初期状態に戻しました");
   });
+
+  const refreshBtn = document.getElementById("logs-refresh-btn");
+  if (refreshBtn) refreshBtn.addEventListener("click", fetchSheetLogs);
+
+  const autoCb = document.getElementById("logs-auto-refresh");
+  if (autoCb) {
+    autoCb.addEventListener("change", () => {
+      if (logsAutoTimer) {
+        clearInterval(logsAutoTimer);
+        logsAutoTimer = null;
+      }
+      if (autoCb.checked) {
+        fetchSheetLogs();
+        logsAutoTimer = setInterval(fetchSheetLogs, 10000);
+      }
+    });
+  }
+
+  const copyGasBtn = document.getElementById("copy-gas-btn");
+  if (copyGasBtn) {
+    copyGasBtn.addEventListener("click", () => {
+      navigator.clipboard?.writeText(GAS_TEMPLATE)
+        .then(() => showToast("GASコードをコピーしました"))
+        .catch(() => prompt("下のコードをコピーしてください", GAS_TEMPLATE));
+    });
+  }
+
+  const ctrlStartBtn = document.getElementById("ctrl-start-btn");
+  if (ctrlStartBtn) ctrlStartBtn.addEventListener("click", () => sendControlAction("start"));
+  const ctrlStopBtn = document.getElementById("ctrl-stop-btn");
+  if (ctrlStopBtn) ctrlStopBtn.addEventListener("click", () => sendControlAction("stop"));
+  const ctrlResetBtn = document.getElementById("ctrl-reset-btn");
+  if (ctrlResetBtn) ctrlResetBtn.addEventListener("click", () => sendControlAction("reset"));
+  const ctrlShowRankBtn = document.getElementById("ctrl-show-rank-btn");
+  if (ctrlShowRankBtn) ctrlShowRankBtn.addEventListener("click", () => sendControlAction("show_ranking"));
+  const ctrlHideRankBtn = document.getElementById("ctrl-hide-rank-btn");
+  if (ctrlHideRankBtn) ctrlHideRankBtn.addEventListener("click", () => sendControlAction("hide_ranking"));
+  const ctrlFullResetBtn = document.getElementById("ctrl-full-reset-btn");
+  const fullResetInput = document.getElementById("full-reset-confirm-input");
+  if (fullResetInput && ctrlFullResetBtn) {
+    fullResetInput.addEventListener("input", () => {
+      ctrlFullResetBtn.disabled = fullResetInput.value.trim() !== "リセット";
+    });
+  }
+  if (ctrlFullResetBtn) ctrlFullResetBtn.addEventListener("click", () => sendControlAction("full_reset"));
+  const overrideLock = document.getElementById("ctrl-override-lock");
+  if (overrideLock) {
+    overrideLock.addEventListener("change", () => updateControlBadge(lastControlState));
+  }
+  const helpTeamSel = document.getElementById("help-team-select");
+  if (helpTeamSel) helpTeamSel.addEventListener("change", updateHelpSpotOptions);
+  const helpUnlockBtn = document.getElementById("help-unlock-btn");
+  if (helpUnlockBtn) helpUnlockBtn.addEventListener("click", sendUnlockSpot);
+  const awardPtsBtn = document.getElementById("award-pts-btn");
+  if (awardPtsBtn) awardPtsBtn.addEventListener("click", sendManualScore);
+  setTimeout(() => {
+    if ((editData.config.sheetWebhookUrl || "").trim()) fetchSheetLogs();
+  }, 250);
+
+  const allOnBtn = document.getElementById("assign-all-on-btn");
+  if (allOnBtn) {
+    allOnBtn.addEventListener("click", () => {
+      document.querySelectorAll("[data-assign-quiz]").forEach((cb) => (cb.checked = true));
+    });
+  }
+  const allOffBtn = document.getElementById("assign-all-off-btn");
+  if (allOffBtn) {
+    allOffBtn.addEventListener("click", () => {
+      document.querySelectorAll("[data-assign-quiz]").forEach((cb) => (cb.checked = false));
+    });
+  }
+  const runRandBtn = document.getElementById("run-random-assign-btn");
+  if (runRandBtn) runRandBtn.addEventListener("click", runRandomAssign);
+
+  const clearRandBtn = document.getElementById("clear-random-assign-btn");
+  if (clearRandBtn) {
+    clearRandBtn.addEventListener("click", () => {
+      if (!confirm("ランダム割当をクリアして通常設定に戻しますか？")) return;
+      editData.config.teamAssignments = {};
+      renderAssignPreview();
+      showToast("ランダム割当をクリアしました");
+    });
+  }
+}
+
+function renderAssignMatrix() {
+  const container = document.getElementById("assign-matrix");
+  if (!container) return;
+  const qEntries = Object.entries(editData.quizzes);
+  if (qEntries.length === 0 || editData.teams.length === 0) {
+    container.innerHTML = `<p style="margin:0;font-size:13px;color:#6b7280;">先に「① 場所指定」「② クイズ作成」「チーム設定」を登録してください。</p>`;
+    return;
+  }
+  const cur = editData.config.teamAssignments || {};
+  const hasSaved = Object.keys(cur).length > 0;
+  const isChecked = (qid, tid) => {
+    if (hasSaved && Array.isArray(cur[tid])) {
+      return cur[tid].some((item) => item.quizId === qid);
+    }
+    return true;
+  };
+  const tableStyle = "width:100%;border-collapse:collapse;font-size:13px;";
+  const thStyle = "text-align:center;padding:8px;border-bottom:2px solid #e5e7eb;background:#f9fafb;white-space:nowrap;";
+  const tdStyle = "text-align:center;padding:8px;border-bottom:1px solid #e5e7eb;";
+  container.innerHTML = `
+    <table style="${tableStyle}">
+      <thead>
+        <tr>
+          <th style="${thStyle}text-align:left;">クイズ</th>
+          ${editData.teams.map((t) => `<th style="${thStyle}">${escapeHtml(t.name)}</th>`).join("")}
+        </tr>
+      </thead>
+      <tbody>
+        ${qEntries
+          .map(
+            ([qid, q]) => `
+          <tr>
+            <td style="${tdStyle}text-align:left;"><strong>${escapeHtml(q.title || q.category || qid)}</strong><div style="font-size:11px;color:#6b7280;">${escapeHtml(q.type || "")}</div></td>
+            ${editData.teams
+              .map(
+                (t) => `
+              <td style="${tdStyle}">
+                <input type="checkbox" data-assign-quiz="${escapeAttr(qid)}" data-assign-team="${escapeAttr(t.id)}" ${isChecked(qid, t.id) ? "checked" : ""} style="width:18px;height:18px;cursor:pointer;">
+              </td>`
+              )
+              .join("")}
+          </tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>`;
+}
+
+function shuffleArray(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function runRandomAssign() {
+  if (editData.spots.length === 0) {
+    showToast("先に「① 場所指定」でスポットを1つ以上登録してください");
+    return;
+  }
+  // チェック状態を取得 { teamId: [quizId, ...] }
+  const wantedByTeam = {};
+  editData.teams.forEach((t) => (wantedByTeam[t.id] = []));
+  document.querySelectorAll("[data-assign-quiz]").forEach((cb) => {
+    if (cb.checked) {
+      const tid = cb.dataset.assignTeam;
+      const qid = cb.dataset.assignQuiz;
+      if (wantedByTeam[tid]) wantedByTeam[tid].push(qid);
+    }
+  });
+
+  // なるべく他チームとスポットが被らないよう、使用回数が最小のスポットからランダム選択
+  const spotUseCount = {};
+  editData.spots.forEach((s) => (spotUseCount[s.id] = 0));
+  const result = {};
+  const teamOrder = shuffleArray(editData.teams);
+
+  teamOrder.forEach((team) => {
+    const qIds = shuffleArray(wantedByTeam[team.id] || []);
+    const usedByThisTeam = new Set();
+    result[team.id] = [];
+
+    qIds.forEach((qid) => {
+      let candidates = editData.spots.filter((s) => !usedByThisTeam.has(s.id));
+      if (candidates.length === 0) candidates = editData.spots;
+      const minUse = Math.min(...candidates.map((s) => spotUseCount[s.id] || 0));
+      const best = candidates.filter((s) => (spotUseCount[s.id] || 0) === minUse);
+      const chosen = best[Math.floor(Math.random() * best.length)];
+      usedByThisTeam.add(chosen.id);
+      spotUseCount[chosen.id] = (spotUseCount[chosen.id] || 0) + 1;
+      result[team.id].push({ spotId: chosen.id, quizId: qid });
+    });
+  });
+
+  editData.config.teamAssignments = result;
+
+  // スポット側のassignedTeamsも見やすいように同期
+  editData.spots.forEach((s) => {
+    s.assignedTeams = editData.teams
+      .filter((t) => (result[t.id] || []).some((item) => item.spotId === s.id))
+      .map((t) => t.id);
+  });
+
+  renderAssignPreview();
+  showToast("ランダム紐付け完了！（「このブラウザに保存」または「data.js をダウンロード」で反映）");
+}
+
+function renderAssignPreview() {
+  const container = document.getElementById("assign-preview");
+  if (!container) return;
+  const assign = editData.config.teamAssignments || {};
+  const teamIds = Object.keys(assign).filter((tid) => Array.isArray(assign[tid]) && assign[tid].length > 0);
+  if (teamIds.length === 0) {
+    container.innerHTML = `<p style="margin:0;font-size:13px;color:#6b7280;">まだランダム紐付けは実行されていません（現在は「① 場所指定」の通常設定を使用中）。</p>`;
+    return;
+  }
+
+  const spotUse = {};
+  teamIds.forEach((tid) => {
+    assign[tid].forEach((item) => {
+      spotUse[item.spotId] = (spotUse[item.spotId] || 0) + 1;
+    });
+  });
+  const maxOverlap = Math.max(0, ...Object.values(spotUse));
+  const overlapNote = `<p style="margin:0 0 10px;font-size:12px;color:#374151;">各スポットの最大チーム重複数：<strong>${maxOverlap} チーム</strong></p>`;
+
+  const tableStyle = "width:100%;border-collapse:collapse;font-size:13px;";
+  const thStyle = "text-align:left;padding:8px;border-bottom:2px solid #e5e7eb;background:#f9fafb;white-space:nowrap;";
+  const tdStyle = "padding:8px;border-bottom:1px solid #e5e7eb;vertical-align:top;";
+  container.innerHTML = overlapNote + `
+    <table style="${tableStyle}">
+      <thead>
+        <tr>
+          <th style="${thStyle}">チーム</th>
+          <th style="${thStyle}">割り当て（場所 → クイズ）</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${editData.teams
+          .map((t) => {
+            const items = assign[t.id] || [];
+            const desc = items
+              .map((it) => {
+                const s = editData.spots.find((sp) => sp.id === it.spotId);
+                const q = editData.quizzes[it.quizId];
+                const cnt = spotUse[it.spotId] || 1;
+                const badge = cnt > 1 ? ` <span style="font-size:11px;color:#b45309;">(${cnt}チーム)</span>` : "";
+                return `・<strong>${escapeHtml(s ? s.name : it.spotId)}</strong>${badge} → ${escapeHtml(q ? q.title || q.category || it.quizId : it.quizId)}`;
+              })
+              .join("<br>");
+            return `
+          <tr>
+            <td style="${tdStyle}white-space:nowrap;"><strong>${escapeHtml(t.name)}</strong><div style="font-size:11px;color:#6b7280;">${items.length}問</div></td>
+            <td style="${tdStyle}">${desc || '<span style="color:#9ca3af;">割り当てなし</span>'}</td>
+          </tr>`;
+          })
+          .join("")}
+      </tbody>
+    </table>`;
+}
+
+let logsAutoTimer = null;
+
+const GAS_TEMPLATE = `const SHEET_NAME = "回答ログ";
+const CTRL_SHEET_NAME = "制御";
+const HEADERS = ["時刻", "チームID", "チーム名", "スポットID", "スポット名", "クイズID", "クイズ名", "回答内容", "獲得PT", "合計PT", "判定"];
+
+function getOrCreateSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAME);
+    sheet.appendRow(HEADERS);
+  }
+  return sheet;
+}
+
+function getControlSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(CTRL_SHEET_NAME);
+  const ctrlHeaders = ["status", "startedAt", "endsAt", "showRanking", "resetId", "revealCount", "unlocksJson"];
+  if (!sheet) {
+    sheet = ss.insertSheet(CTRL_SHEET_NAME);
+    sheet.appendRow(ctrlHeaders);
+    sheet.appendRow(["waiting", "", "", false, "", 0, "[]"]);
+  } else if (sheet.getLastColumn() < ctrlHeaders.length || !sheet.getRange(1, 7).getValue()) {
+    sheet.getRange(1, 1, 1, ctrlHeaders.length).setValues([ctrlHeaders]);
+  }
+  return sheet;
+}
+
+function readControl() {
+  const sheet = getControlSheet();
+  const row = sheet.getRange(2, 1, 1, 7).getValues()[0];
+  let unlocks = [];
+  try {
+    const parsed = JSON.parse(String(row[6] || "[]"));
+    if (Array.isArray(parsed)) unlocks = parsed;
+  } catch (e) {}
+  return {
+    status: String(row[0] || "waiting"),
+    startedAt: row[1] ? Number(row[1]) : null,
+    endsAt: row[2] ? Number(row[2]) : null,
+    showRanking: row[3] === true || row[3] === "true" || row[3] === 1 || row[3] === "1",
+    resetId: String(row[4] || ""),
+    revealCount: Number(row[5]) || 0,
+    unlocks
+  };
+}
+
+function writeControl(status, startedAt, endsAt, showRanking, resetId, revealCount, unlocks) {
+  const sheet = getControlSheet();
+  sheet.getRange(2, 1, 1, 7).setValues([[status, startedAt || "", endsAt || "", Boolean(showRanking), resetId || "", Number(revealCount) || 0, JSON.stringify(Array.isArray(unlocks) ? unlocks : [])]]);
+}
+
+function doPost(e) {
+  try {
+    const data = JSON.parse(e.postData.contents);
+    if (data.action === "start") {
+      const cur = readControl();
+      const now = Date.now();
+      const mins = Math.max(1, Number(data.durationMinutes) || 30);
+      writeControl("running", now, now + mins * 60 * 1000, false, cur.resetId, 0, cur.unlocks);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, control: readControl() }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    if (data.action === "stop") {
+      const cur = readControl();
+      writeControl("ended", cur.startedAt, Date.now(), cur.showRanking, cur.resetId, cur.revealCount, cur.unlocks);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, control: readControl() }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    if (data.action === "reset") {
+      const cur = readControl();
+      writeControl("waiting", "", "", false, cur.resetId, 0, []);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, control: readControl() }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    if (data.action === "full_reset") {
+      const logSheet = getOrCreateSheet();
+      const lastRow = logSheet.getLastRow();
+      if (lastRow > 1) {
+        logSheet.getRange(2, 1, lastRow - 1, logSheet.getLastColumn()).clearContent();
+      }
+      writeControl("waiting", "", "", false, String(Date.now()), 0, []);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, control: readControl() }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    if (data.action === "show_ranking") {
+      const cur = readControl();
+      writeControl(cur.status, cur.startedAt, cur.endsAt, true, cur.resetId, 0, cur.unlocks);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, control: readControl() }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    if (data.action === "hide_ranking") {
+      const cur = readControl();
+      writeControl(cur.status, cur.startedAt, cur.endsAt, false, cur.resetId, 0, cur.unlocks);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, control: readControl() }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    if (data.action === "set_reveal") {
+      const cur = readControl();
+      writeControl(cur.status, cur.startedAt, cur.endsAt, cur.showRanking, cur.resetId, Number(data.revealCount) || 0, cur.unlocks);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, control: readControl() }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    if (data.action === "unlock_spot") {
+      const cur = readControl();
+      const next = Array.isArray(cur.unlocks) ? cur.unlocks.slice() : [];
+      const tid = String(data.teamId || "");
+      const sid = String(data.spotId || "");
+      if (tid && sid && !next.some(function(u) { return u.teamId === tid && u.spotId === sid; })) {
+        next.push({ teamId: tid, spotId: sid, at: Date.now() });
+      }
+      writeControl(cur.status, cur.startedAt, cur.endsAt, cur.showRanking, cur.resetId, cur.revealCount, next);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, control: readControl() }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const ctrl = readControl();
+    const outOfTime = (data.requireAdminStart && (ctrl.status !== "running" || (ctrl.endsAt && Date.now() > ctrl.endsAt)));
+    const earned = outOfTime ? 0 : (Number(data.earned) || 0);
+    const resultLabel = outOfTime ? "OUT_OF_TIME" : (data.result || "");
+
+    const sheet = getOrCreateSheet();
+    sheet.appendRow([
+      data.timestamp || new Date().toISOString(),
+      data.teamId || "",
+      data.teamName || "",
+      data.spotId || "",
+      data.spotName || "",
+      data.quizId || "",
+      data.quizTitle || "",
+      outOfTime ? "【時間外】" + (data.detail || "") : (data.detail || ""),
+      earned,
+      Number(data.totalScore) || 0,
+      resultLabel
+    ]);
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, outOfTime }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doGet(e) {
+  const action = (e && e.parameter && e.parameter.action) || "list";
+  const control = readControl();
+  if (action === "status") {
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, control }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+  const sheet = getOrCreateSheet();
+  const values = sheet.getDataRange().getValues();
+  const rows = [];
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    if (!r[0] && !r[2]) continue;
+    rows.push({
+      timestamp: r[0],
+      teamId: r[1],
+      teamName: r[2],
+      spotId: r[3],
+      spotName: r[4],
+      quizId: r[5],
+      quizTitle: r[6],
+      detail: r[7],
+      earned: Number(r[8]) || 0,
+      totalScore: Number(r[9]) || 0,
+      result: r[10]
+    });
+  }
+  return ContentService.createTextOutput(JSON.stringify({ ok: true, control, rows }))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
+
+function renderGasCodePreview() {
+  const el = document.getElementById("gas-code-preview");
+  if (el) el.textContent = GAS_TEMPLATE;
+}
+
+let lastControlState = null;
+let adminCountdownTimer = null;
+
+function updateAdminTimerDisplay() {
+  const timerEl = document.getElementById("ctrl-timer-display");
+  if (!timerEl) return;
+  if (!lastControlState || lastControlState.status !== "running" || !lastControlState.endsAt) {
+    timerEl.textContent = lastControlState && lastControlState.status === "ended" ? "00:00" : "--:--";
+    timerEl.style.color = lastControlState && lastControlState.status === "ended" ? "#dc2626" : "#6b7280";
+    return;
+  }
+  const sec = Math.max(0, Math.round((Number(lastControlState.endsAt) - Date.now()) / 1000));
+  const m = String(Math.floor(sec / 60)).padStart(2, "0");
+  const s = String(sec % 60).padStart(2, "0");
+  timerEl.textContent = `${m}:${s}`;
+  timerEl.style.color = sec <= 300 ? "#dc2626" : "#15803d";
+}
+
+function updateControlBadge(ctrl) {
+  lastControlState = ctrl || null;
+  const badge = document.getElementById("ctrl-status-badge");
+  const guide = document.getElementById("ctrl-next-guide");
+  const override = Boolean(document.getElementById("ctrl-override-lock")?.checked);
+  const startBtn = document.getElementById("ctrl-start-btn");
+  const stopBtn = document.getElementById("ctrl-stop-btn");
+  const showBtn = document.getElementById("ctrl-show-rank-btn");
+  const hideBtn = document.getElementById("ctrl-hide-rank-btn");
+
+  const st = ctrl && ctrl.status ? ctrl.status : "unknown";
+  const isShowing = Boolean(ctrl && ctrl.showRanking);
+  const rankNote = isShowing ? " ／ 結果公開中" : " ／ 結果非公開";
+  if (badge) {
+    if (st === "running") {
+      badge.textContent = "進行中" + rankNote;
+      badge.style.background = "#16a34a";
+      badge.style.color = "#fff";
+    } else if (st === "ended") {
+      badge.textContent = "終了" + rankNote;
+      badge.style.background = "#dc2626";
+      badge.style.color = "#fff";
+    } else if (st === "waiting") {
+      badge.textContent = "待機中" + rankNote;
+      badge.style.background = "#111827";
+      badge.style.color = "#fff";
+    } else {
+      badge.textContent = "未確認";
+      badge.style.background = "#e5e7eb";
+      badge.style.color = "#111827";
+    }
+  }
+  if (guide) {
+    if (isShowing) {
+      guide.textContent = "いま結果を公開中です（ランキング集計から順位をめくれます）";
+    } else if (st === "waiting") {
+      guide.textContent = "次やること：みんな揃ったら「① スタート！」を押す";
+    } else if (st === "running") {
+      guide.textContent = "競技中です。終わるときは「② 強制終了」を押す";
+    } else if (st === "ended") {
+      guide.textContent = "次やること：準備ができたら「③ 結果をみんなに公開！」を押す";
+    } else {
+      guide.textContent = "右の「更新」を押して今の状態を読み込んでね";
+    }
+  }
+  if (!override && st !== "unknown") {
+    if (startBtn) startBtn.disabled = st !== "waiting";
+    if (stopBtn) stopBtn.disabled = st !== "running";
+    if (showBtn) showBtn.disabled = st !== "ended" || isShowing;
+    if (hideBtn) hideBtn.disabled = !isShowing;
+  } else {
+    if (startBtn) startBtn.disabled = false;
+    if (stopBtn) stopBtn.disabled = false;
+    if (showBtn) showBtn.disabled = false;
+    if (hideBtn) hideBtn.disabled = false;
+  }
+  updateAdminTimerDisplay();
+  if (!adminCountdownTimer) {
+    adminCountdownTimer = setInterval(updateAdminTimerDisplay, 1000);
+  }
+}
+
+async function publishNtfyControl(payload) {
+  const topic = (editData.config.ntfyTopic || "").trim();
+  if (!topic) {
+    showToast("「基本設定」の即時同期トピック（ntfy.sh）が空欄です");
+    return false;
+  }
+  const url = `https://ntfy.sh/${encodeURIComponent(topic)}`;
+  const body = JSON.stringify(payload);
+  try {
+    const res = await fetch(url, { method: "POST", body });
+    if (!res.ok) {
+      showToast(`即時送信エラー（${res.status}）`);
+      return false;
+    }
+    return "ok";
+  } catch (e) {
+    // ブラウザのCORS制限等で応答だけ読めない場合のフォールバック送信
+    try {
+      await fetch(url, { method: "POST", mode: "no-cors", body });
+      showToast("送信しましたが応答を確認できませんでした（通信環境を確認）");
+      return "unconfirmed";
+    } catch (e2) {
+      showToast(`即時送信に失敗しました（${(e && e.message) || "通信エラー"}）`);
+      return false;
+    }
+  }
+}
+
+async function sendControlAction(action) {
+  syncSettingsFromDOM();
+  const url = (editData.config.sheetWebhookUrl || "").trim();
+  const topic = (editData.config.ntfyTopic || "").trim();
+  if (!url && !topic) {
+    showToast("「基本設定」でスプレッドシート連携URLまたは即時同期トピックを設定してください");
+    return;
+  }
+  const msg = action === "start" ? "イベントを開始して参加者の地図を開きますか？"
+    : action === "stop" ? "イベントを強制終了してスコア受付を停止しますか？"
+    : action === "show_ranking" ? "全員のスマホに最終結果ランキングを公開しますか？"
+    : action === "hide_ranking" ? "全員のスマホから結果ランキングを非表示に戻しますか？"
+    : action === "full_reset" ? "スプレッドシートの回答ログを全部消し、待機中に戻し、参加者のスマホのテストスコアも自動リセットします。本当によろしいですか？"
+    : "「待機中」に戻して参加者の地図を再びロックしますか？";
+  if (!confirm(msg)) return;
+  if (action === "full_reset") {
+    try { localStorage.removeItem("ds_undokai_ranking_v1"); } catch (e) {}
+  }
+
+  const mins = Math.max(1, Number(editData.config.durationMinutes) || 30);
+  const now = Date.now();
+  const payload = {
+    action,
+    durationMinutes: mins,
+    startedAt: action === "start" ? now : undefined,
+    endsAt: action === "start" ? now + mins * 60 * 1000 : undefined,
+    resetId: action === "full_reset" ? String(now) : undefined,
+  };
+
+  // 即時プッシュ（ntfy.sh：0.2秒前後で全端末へ届く）
+  publishNtfyControl(payload);
+
+  // スプレッドシート（GAS）にもバックアップ保存
+  if (url) {
+    try {
+      await fetch(url, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload),
+      });
+    } catch (e) {}
+  }
+
+  if (action === "show_ranking") {
+    showToast("結果を公開しました！ランキング画面へ移動します…");
+    setTimeout(() => {
+      window.location.href = "ranking.html";
+    }, 600);
+  } else {
+    showToast("即時送信しました！");
+    if (url) setTimeout(fetchSheetLogs, 1200);
+  }
+}
+
+function refreshRescueSelectors() {
+  const ht = document.getElementById("help-team-select");
+  const at = document.getElementById("award-team-select");
+  const teamOpts = editData.teams
+    .map((t) => `<option value="${escapeAttr(t.id)}">${escapeHtml(t.name)}</option>`)
+    .join("");
+  if (ht) {
+    const prevTeam = ht.value;
+    ht.innerHTML = `<option value="all">全チーム</option>${teamOpts}`;
+    if (prevTeam && Array.from(ht.options).some((o) => o.value === prevTeam)) {
+      ht.value = prevTeam;
+    }
+  }
+  if (at) at.innerHTML = teamOpts;
+  updateHelpSpotOptions();
+}
+
+function updateHelpSpotOptions() {
+  const ht = document.getElementById("help-team-select");
+  const hs = document.getElementById("help-spot-select");
+  if (!hs) return;
+  const teamId = ht ? ht.value : "all";
+  let list = editData.spots;
+  if (teamId && teamId !== "all") {
+    const randAssign = editData.config && editData.config.teamAssignments && editData.config.teamAssignments[teamId];
+    if (Array.isArray(randAssign) && randAssign.length > 0) {
+      const ids = new Set(randAssign.map((a) => a.spotId));
+      const filtered = editData.spots.filter((s) => ids.has(s.id));
+      if (filtered.length > 0) list = filtered;
+    } else {
+      const filtered = editData.spots.filter((s) => !Array.isArray(s.assignedTeams) || s.assignedTeams.length === 0 || s.assignedTeams.includes(teamId));
+      if (filtered.length > 0) list = filtered;
+    }
+  }
+  const prevSpot = hs.value;
+  hs.innerHTML = list
+    .map((s) => {
+      const idx = editData.spots.indexOf(s);
+      return `<option value="${escapeAttr(s.id)}">${idx + 1}. ${escapeHtml(s.name)}</option>`;
+    })
+    .join("");
+  if (prevSpot && Array.from(hs.options).some((o) => o.value === prevSpot)) {
+    hs.value = prevSpot;
+  }
+}
+
+const unlockHistoryItems = [];
+function addUnlockHistory(teamLabel, spotLabel) {
+  const wrap = document.getElementById("help-unlock-history");
+  if (!wrap) return;
+  const t = new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  unlockHistoryItems.unshift(`${t}  ${teamLabel} → ${spotLabel} ✓`);
+  if (unlockHistoryItems.length > 6) unlockHistoryItems.pop();
+  wrap.innerHTML = unlockHistoryItems
+    .map((txt) => `<div class="unlock-log-item">${escapeHtml(txt)}</div>`)
+    .join("");
+}
+
+async function sendUnlockSpot() {
+  syncSettingsFromDOM();
+  const teamId = document.getElementById("help-team-select").value;
+  const spotId = document.getElementById("help-spot-select").value;
+  const spot = editData.spots.find((s) => s.id === spotId);
+  const teamLabel = teamId === "all" ? "全チーム" : (editData.teams.find((t) => t.id === teamId)?.name || teamId);
+  if (!confirm(`「${teamLabel}」に対して「${spot ? spot.name : spotId}」を到着済みにしますか？`)) return;
+
+  const url = (editData.config.sheetWebhookUrl || "").trim();
+  const ntfyTopic = (editData.config.ntfyTopic || "").trim();
+  if (!url && !ntfyTopic) {
+    showToast("「基本設定」でスプレッドシート連携URLまたは即時同期トピックを設定してください");
+    return;
+  }
+
+  let gasSent = false;
+  if (url) {
+    try {
+      await fetch(url, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "unlock_spot", teamId, spotId }),
+      });
+      gasSent = true;
+    } catch (e) {}
+  }
+
+  const ntfyStatus = ntfyTopic ? await publishNtfyControl({ action: "unlock_spot", teamId, spotId }) : false;
+  if (ntfyStatus === "ok" || gasSent) {
+    addUnlockHistory(teamLabel, spot ? spot.name : spotId);
+    showToast(`「${teamLabel}」の「${spot ? spot.name : spotId}」を開放しました！`);
+  }
+}
+
+async function sendManualScore() {
+  syncSettingsFromDOM();
+  const teamId = document.getElementById("award-team-select").value;
+  const team = editData.teams.find((t) => t.id === teamId);
+  const points = Number(document.getElementById("award-pts-input").value);
+  const memo = (document.getElementById("award-memo-input").value || "").trim() || "救済・ボーナスポイント";
+  if (!Number.isFinite(points) || points === 0) {
+    showToast("0以外の点数を入力してください");
+    return;
+  }
+  if (!confirm(`「${team ? team.name : teamId}」に ${points >= 0 ? "+" : ""}${points}PT（${memo}）を付与しますか？`)) return;
+
+  const txId = String(Date.now());
+  publishNtfyControl({ action: "manual_score", teamId, points, memo, txId });
+
+  const url = (editData.config.sheetWebhookUrl || "").trim();
+  if (url) {
+    try {
+      await fetch(url, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          timestamp: new Date().toISOString(),
+          teamId,
+          teamName: team ? team.name : teamId,
+          spotId: "manual",
+          spotName: "運営付与",
+          quizId: "",
+          quizTitle: "救済・ボーナス",
+          detail: memo,
+          earned: points,
+          totalScore: 0,
+          result: "MANUAL",
+        }),
+      });
+    } catch (e) {}
+  }
+  document.getElementById("award-memo-input").value = "";
+  showToast(`「${team ? team.name : teamId}」に ${points >= 0 ? "+" : ""}${points}PT を付与しました！`);
+  if (url) setTimeout(fetchSheetLogs, 1200);
+}
+
+async function fetchSheetLogs() {
+  syncSettingsFromDOM();
+  const url = (editData.config.sheetWebhookUrl || "").trim();
+  const statusEl = document.getElementById("logs-status");
+  const summaryEl = document.getElementById("logs-summary");
+  const tableEl = document.getElementById("logs-table");
+  if (!statusEl || !summaryEl || !tableEl) return;
+
+  if (!url) {
+    statusEl.textContent = "まだ「基本設定」に Google スプレッドシート連携URL（GASのウェブアプリURL）が設定されていません。下のコードをコピーしてスプレッドシートに貼り付け、発行されたURLを設定してください。";
+    summaryEl.innerHTML = "";
+    tableEl.innerHTML = "";
+    return;
+  }
+
+  statusEl.textContent = "読み込み中…";
+  try {
+    const res = await fetch(`${url}?t=${Date.now()}`, { cache: "no-store" });
+    const json = await res.json();
+    const rows = Array.isArray(json.rows) ? json.rows : [];
+    if (json.control) updateControlBadge(json.control);
+    const nowStr = new Date().toLocaleTimeString("ja-JP");
+    statusEl.textContent = `最終更新：${nowStr}（回答 ${rows.length} 件）`;
+    renderLogsSummary(summaryEl, rows);
+    renderLogsTable(tableEl, rows);
+  } catch (e) {
+    statusEl.textContent = "読み込みに失敗しました。GASのデプロイ設定（アクセスできるユーザー：全員）とURLを確認してください。";
+  }
+}
+
+function renderLogsSummary(container, rows) {
+  const map = new Map();
+  rows.forEach((r) => {
+    const key = r.teamName || r.teamId || "不明";
+    if (!map.has(key)) map.set(key, { team: key, total: 0, count: 0 });
+    const entry = map.get(key);
+    entry.total += Number(r.earned) || 0;
+    entry.count += 1;
+  });
+  const list = Array.from(map.values()).sort((a, b) => b.total - a.total);
+  if (list.length === 0) {
+    container.innerHTML = `<p style="margin:0;font-size:13px;color:#6b7280;">まだ回答データがありません。</p>`;
+    return;
+  }
+  const tableStyle = "width:100%;border-collapse:collapse;font-size:13px;";
+  const thStyle = "text-align:left;padding:8px;border-bottom:2px solid #e5e7eb;background:#f9fafb;white-space:nowrap;";
+  const tdStyle = "padding:8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;";
+  container.innerHTML = `
+    <table style="${tableStyle}">
+      <thead>
+        <tr>
+          <th style="${thStyle}">順位</th>
+          <th style="${thStyle}">チーム</th>
+          <th style="${thStyle}">合計PT</th>
+          <th style="${thStyle}">回答数</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${list
+          .map(
+            (item, i) => `
+          <tr>
+            <td style="${tdStyle}"><strong>${i + 1}位</strong></td>
+            <td style="${tdStyle}">${escapeHtml(item.team)}</td>
+            <td style="${tdStyle}"><strong>${item.total} PT</strong></td>
+            <td style="${tdStyle}">${item.count} 問</td>
+          </tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>`;
+}
+
+function renderLogsTable(container, rows) {
+  if (rows.length === 0) {
+    container.innerHTML = `<p style="margin:0;font-size:13px;color:#6b7280;">まだ回答ログがありません。</p>`;
+    return;
+  }
+  const tableStyle = "width:100%;border-collapse:collapse;font-size:13px;";
+  const thStyle = "text-align:left;padding:8px;border-bottom:2px solid #e5e7eb;background:#f9fafb;white-space:nowrap;";
+  const tdStyle = "padding:8px;border-bottom:1px solid #e5e7eb;vertical-align:top;";
+  const reversed = [...rows].reverse();
+  container.innerHTML = `
+    <table style="${tableStyle}">
+      <thead>
+        <tr>
+          <th style="${thStyle}">時刻</th>
+          <th style="${thStyle}">チーム</th>
+          <th style="${thStyle}">スポット / クイズ</th>
+          <th style="${thStyle}">回答内容</th>
+          <th style="${thStyle}">獲得PT</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${reversed
+          .map((r) => {
+            const d = r.timestamp ? new Date(r.timestamp) : null;
+            const timeText = d && !Number.isNaN(d.getTime()) ? d.toLocaleTimeString("ja-JP") : escapeHtml(r.timestamp || "");
+            return `
+          <tr>
+            <td style="${tdStyle}white-space:nowrap;">${timeText}</td>
+            <td style="${tdStyle}white-space:nowrap;">${escapeHtml(r.teamName || r.teamId || "")}</td>
+            <td style="${tdStyle}">${escapeHtml(r.spotName || "")}${r.quizTitle ? `<div style="font-size:11px;color:#6b7280;">${escapeHtml(r.quizTitle)}</div>` : ""}</td>
+            <td style="${tdStyle}">${escapeHtml(r.detail || "")}</td>
+            <td style="${tdStyle}white-space:nowrap;"><strong>+${Number(r.earned) || 0} PT</strong></td>
+          </tr>`;
+          })
+          .join("")}
+      </tbody>
+    </table>`;
 }
 
 function showToast(msg) {

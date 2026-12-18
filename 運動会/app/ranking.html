@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ランキング集計 | DS部運動会 ロゲイニング</title>
+  <title>結果発表・ランキング | DS部運動会 ロゲイニング</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@600;700&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
@@ -24,7 +24,7 @@
       font-family: "Noto Sans JP", sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding-bottom: 48px;
+      padding-bottom: 64px;
       border-top: 8px solid var(--lime);
     }
     header {
@@ -35,22 +35,36 @@
       justify-content: space-between;
       align-items: center;
       gap: 10px;
+      flex-wrap: wrap;
     }
     header h1 {
       margin: 0;
       font-size: 17px;
       font-weight: 900;
     }
+    .header-links {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
     .back-link {
       border: 1.5px solid var(--lime);
       color: var(--lime);
+      background: transparent;
       text-decoration: none;
+      font-family: inherit;
       font-size: 12px;
       font-weight: 700;
       padding: 6px 10px;
+      cursor: pointer;
+    }
+    .back-link.active {
+      background: var(--lime);
+      color: var(--black);
     }
     .container {
-      max-width: 720px;
+      max-width: 760px;
       margin: 0 auto;
       padding: 18px 14px;
     }
@@ -101,39 +115,112 @@
       font-weight: 700;
       text-align: right;
     }
-    .btn-primary {
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .btn-primary, .btn-dark, .btn-outline {
       width: 100%;
       border: 2px solid var(--black);
-      background: var(--lime);
-      color: var(--black);
       font-family: inherit;
       font-size: 15px;
       font-weight: 900;
-      padding: 13px 16px;
+      padding: 13px 14px;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: var(--lime);
+      color: var(--black);
+      box-shadow: 4px 4px 0 var(--lime-dark);
+    }
+    .btn-dark {
+      background: var(--black);
+      color: var(--lime);
+      box-shadow: 4px 4px 0 var(--lime-dark);
+    }
+    .btn-outline {
+      background: var(--white);
+      color: var(--black);
+      box-shadow: 3px 3px 0 var(--line);
+    }
+    .stage-panel {
+      background: var(--black);
+      color: var(--white);
+      border: 3px solid var(--lime);
+      box-shadow: 6px 6px 0 var(--lime-dark);
+      padding: 20px 16px;
+      margin-bottom: 18px;
+      text-align: center;
+    }
+    .stage-next-label {
+      font-family: "Josefin Sans", sans-serif;
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      color: var(--lime);
+      margin-bottom: 6px;
+    }
+    .stage-title {
+      margin: 0 0 14px;
+      font-size: 24px;
+      font-weight: 900;
+    }
+    .stage-btn {
+      width: 100%;
+      max-width: 360px;
+      border: 2px solid var(--lime);
+      background: var(--lime);
+      color: var(--black);
+      font-family: inherit;
+      font-size: 18px;
+      font-weight: 900;
+      padding: 15px 20px;
       cursor: pointer;
       box-shadow: 4px 4px 0 var(--lime-dark);
+    }
+    .stage-btn:active {
+      transform: translate(2px, 2px);
+    }
+    .stage-sub {
       margin-top: 10px;
+      font-size: 12px;
+      color: #cfcfcf;
     }
     .board {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
+    }
+    @keyframes slamIn {
+      0% { opacity: 0; transform: translateY(22px) scale(0.96); }
+      70% { opacity: 1; transform: translateY(-3px) scale(1.01); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
     }
     .rank-row {
       display: grid;
-      grid-template-columns: 58px 1fr auto;
+      grid-template-columns: 64px 1fr auto;
       align-items: center;
       gap: 12px;
       background: var(--white);
       border: 2px solid var(--black);
       padding: 14px 16px;
       box-shadow: 4px 4px 0 var(--line);
+      animation: slamIn 0.35s ease-out both;
+    }
+    .rank-row.masked {
+      background: #1f1f1f;
+      color: #6b7280;
+      border-style: dashed;
+      box-shadow: none;
+      animation: none;
     }
     .rank-row.first {
       background: var(--black);
       color: var(--white);
-      box-shadow: 6px 6px 0 var(--lime);
-      padding: 18px 16px;
+      border-color: var(--lime);
+      box-shadow: 7px 7px 0 var(--lime);
+      padding: 22px 18px;
     }
     .rank-num {
       font-family: "Josefin Sans", sans-serif;
@@ -143,17 +230,29 @@
       text-align: center;
       line-height: 1;
     }
+    .rank-row.masked .rank-num { color: #9ca3af; }
     .rank-row.first .rank-num {
       color: var(--lime);
-      font-size: 36px;
+      font-size: 40px;
+    }
+    .winner-tag {
+      display: inline-block;
+      background: var(--lime);
+      color: var(--black);
+      font-family: "Josefin Sans", sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      padding: 2px 7px;
+      margin-bottom: 4px;
     }
     .rank-team {
-      font-size: 18px;
+      font-size: 20px;
       font-weight: 900;
     }
     .rank-score {
       font-family: "Josefin Sans", sans-serif;
-      font-size: 26px;
+      font-size: 28px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
@@ -163,25 +262,94 @@
       color: var(--muted);
     }
     .rank-row.first .rank-score span { color: var(--lime); }
+    .awards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 8px;
+    }
+    .award-card {
+      background: var(--white);
+      border: 2px solid var(--black);
+      box-shadow: 4px 4px 0 var(--lime);
+      padding: 14px;
+      animation: slamIn 0.35s ease-out both;
+    }
+    .award-en {
+      font-family: "Josefin Sans", sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--lime-dark);
+    }
+    .award-title {
+      font-size: 15px;
+      font-weight: 900;
+      color: var(--black);
+      margin: 2px 0 8px;
+    }
+    .award-winner {
+      font-size: 18px;
+      font-weight: 900;
+      color: var(--black);
+    }
+    .award-detail {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+      line-height: 1.4;
+    }
     .hidden { display: none; }
+    details summary {
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+    }
   </style>
 </head>
 <body>
   <header>
-    <h1>DS部運動会 ランキング集計</h1>
-    <a class="back-link" href="index.html">アプリへ戻る</a>
+    <h1>DS部運動会 結果発表</h1>
+    <div class="header-links">
+      <button type="button" id="sound-toggle" class="back-link active">音 ON</button>
+      <a id="header-nav-link" class="back-link" href="admin.html">運営ページ</a>
+    </div>
   </header>
 
   <div class="container">
-    <div class="section-en">INPUT SCORES</div>
-    <div class="card">
-      <div id="inputs"></div>
-      <button id="show-btn" class="btn-primary">ランキングを表示</button>
+    <!-- 司会進行ステージ -->
+    <div id="stage-panel" class="stage-panel hidden">
+      <div class="stage-next-label" id="stage-label">READY</div>
+      <h2 class="stage-title" id="stage-title">結果発表をはじめよう</h2>
+      <button type="button" id="reveal-next-btn" class="stage-btn">最下位からめくる！</button>
+      <div class="stage-sub">※ PCなら「スペースキー」でもめくれます</div>
     </div>
 
-    <div id="board-wrap" class="hidden">
+    <!-- 結果ボード -->
+    <div id="board-wrap" class="hidden" style="margin-bottom:20px;">
       <div class="section-en">RESULT BOARD</div>
       <div id="board" class="board"></div>
+    </div>
+
+    <!-- おまけ賞 -->
+    <div id="awards-wrap" class="hidden" style="margin-bottom:20px;">
+      <div class="section-en">SPECIAL AWARDS</div>
+      <div id="awards-grid" class="awards-grid"></div>
+    </div>
+
+    <!-- スコア確認・手動修正 -->
+    <div class="card" id="admin-controls-card">
+      <details id="input-details" open>
+        <summary>スコア確認・手修正・発表モード切替</summary>
+        <div id="sync-status" style="font-size:12px;color:#555;margin:10px 0;"></div>
+        <div id="inputs"></div>
+        <button id="sync-btn" class="btn-dark" style="margin-top:12px;">スプレッドシートから最新を取得</button>
+        <div class="btn-grid">
+          <button id="start-show-btn" class="btn-primary">最下位から発表モード</button>
+          <button id="show-btn" class="btn-outline">一気に全順位を表示</button>
+        </div>
+      </details>
     </div>
   </div>
 
@@ -190,9 +358,11 @@
     const CONFIG_OVERRIDE_KEY = "ds_undokai_config_override_v1";
     const RANKING_STORAGE_KEY = "ds_undokai_ranking_v1";
 
+    let config = { ...APP_CONFIG };
     let teams = TEAMS;
     try {
       const ov = JSON.parse(localStorage.getItem(CONFIG_OVERRIDE_KEY) || "null");
+      if (ov && ov.config) config = { ...config, ...ov.config };
       if (ov && Array.isArray(ov.teams) && ov.teams.length > 0) teams = ov.teams;
     } catch (e) {}
 
@@ -201,7 +371,16 @@
       savedScores = JSON.parse(localStorage.getItem(RANKING_STORAGE_KEY) || "{}");
     } catch (e) {}
 
+    let logRows = [];
+    let currentResults = []; // sorted descending (index 0 = 1st)
+    let revealedCount = 0;   // how many from bottom are revealed
+    let showModeActive = false;
+    let soundOn = true;
+    let audioCtx = null;
+
     const inputsEl = document.getElementById("inputs");
+    const syncStatusEl = document.getElementById("sync-status");
+
     teams.forEach((t) => {
       const row = document.createElement("div");
       row.className = "input-row";
@@ -215,36 +394,446 @@
       inputsEl.appendChild(row);
     });
 
-    function renderBoard() {
-      const results = teams.map((t) => {
+    function getAudioCtx() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playDrumRoll(durationMs, onDone) {
+      if (!soundOn) {
+        setTimeout(onDone, 250);
+        return;
+      }
+      const ctx = getAudioCtx();
+      if (!ctx) {
+        setTimeout(onDone, 250);
+        return;
+      }
+      const steps = Math.max(6, Math.floor(durationMs / 55));
+      for (let i = 0; i < steps; i++) {
+        const t = ctx.currentTime + i * 0.052;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(110 + (i % 2) * 18, t);
+        gain.gain.setValueAtTime(0.08 + (i / steps) * 0.06, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.05);
+      }
+      setTimeout(onDone, durationMs);
+    }
+
+    function playHitSound(isWinner) {
+      if (!soundOn) return;
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const notes = isWinner ? [523.25, 659.25, 783.99, 1046.5] : [392.0, 523.25];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = isWinner ? "square" : "triangle";
+        const start = now + idx * (isWinner ? 0.09 : 0.06);
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(isWinner ? 0.1 : 0.11, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + (isWinner ? 0.42 : 0.25));
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + (isWinner ? 0.45 : 0.28));
+      });
+    }
+
+    function collectResults() {
+      const list = teams.map((t) => {
         const el = document.querySelector(`[data-tid="${t.id}"]`);
         const score = Math.max(0, parseInt(el.value, 10) || 0);
         savedScores[t.id] = score;
         return { ...t, score };
       });
       localStorage.setItem(RANKING_STORAGE_KEY, JSON.stringify(savedScores));
+      list.sort((a, b) => b.score - a.score);
+      let currentRank = 1;
+      return list.map((r, idx) => {
+        if (idx > 0 && r.score < list[idx - 1].score) currentRank = idx + 1;
+        return { ...r, rank: currentRank };
+      });
+    }
 
-      results.sort((a, b) => b.score - a.score);
+    function renderBoard() {
       const board = document.getElementById("board");
       board.innerHTML = "";
+      const total = currentResults.length;
+      const revealStartIdx = Math.max(0, total - revealedCount);
 
-      let currentRank = 1;
-      results.forEach((r, idx) => {
-        if (idx > 0 && r.score < results[idx - 1].score) currentRank = idx + 1;
+      currentResults.forEach((r, idx) => {
+        const isRevealed = idx >= revealStartIdx;
         const row = document.createElement("div");
-        row.className = `rank-row ${currentRank === 1 ? "first" : ""}`;
-        row.innerHTML = `
-          <div class="rank-num">${currentRank}</div>
-          <div class="rank-team">${r.name}</div>
-          <div class="rank-score">${r.score}<span>PT</span></div>
-        `;
+        if (!isRevealed) {
+          row.className = "rank-row masked";
+          row.innerHTML = `
+            <div class="rank-num">${r.rank}</div>
+            <div class="rank-team">？？？</div>
+            <div class="rank-score">--<span>PT</span></div>
+          `;
+        } else {
+          row.className = `rank-row ${r.rank === 1 ? "first" : ""}`;
+          row.innerHTML = `
+            <div class="rank-num">${r.rank}</div>
+            <div>
+              ${r.rank === 1 ? `<div class="winner-tag">WINNER</div>` : ""}
+              <div class="rank-team">${r.name}</div>
+            </div>
+            <div class="rank-score">${r.score}<span>PT</span></div>
+          `;
+        }
         board.appendChild(row);
       });
       document.getElementById("board-wrap").classList.remove("hidden");
-      document.getElementById("board-wrap").scrollIntoView({ behavior: "smooth" });
     }
 
-    document.getElementById("show-btn").addEventListener("click", renderBoard);
+    const isFromApp = window.location.search.includes("from=app");
+    let revealPollTimer = null;
+    let isAnimatingReveal = false;
+
+    let revealEventSource = null;
+
+    function stopRevealPoll() {
+      if (revealPollTimer) {
+        clearInterval(revealPollTimer);
+        revealPollTimer = null;
+      }
+      if (revealEventSource) {
+        try { revealEventSource.close(); } catch (e) {}
+        revealEventSource = null;
+      }
+    }
+
+    function sendRevealCount(count) {
+      if (isFromApp) return;
+      const topic = (config.ntfyTopic || "").trim();
+      if (topic) {
+        const body = JSON.stringify({ action: "set_reveal", revealCount: count });
+        fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+          method: "POST",
+          body,
+        }).catch(() => {
+          fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+            method: "POST",
+            mode: "no-cors",
+            body,
+          }).catch(() => {});
+        });
+      }
+      const url = (config.sheetWebhookUrl || "").trim();
+      if (url) {
+        fetch(url, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "set_reveal", revealCount: count }),
+        }).catch(() => {});
+      }
+    }
+
+    function applyRevealTarget(rawCount) {
+      const targetCount = Math.min(currentResults.length, Math.max(0, Number(rawCount) || 0));
+      if (targetCount > revealedCount) {
+        animateRevealTo(targetCount);
+      } else if (targetCount < revealedCount) {
+        revealedCount = targetCount;
+        document.getElementById("awards-wrap").classList.add("hidden");
+        renderBoard();
+        updateStagePanel();
+      }
+    }
+
+    function startRevealPoll() {
+      stopRevealPoll();
+      if (!isFromApp) return;
+      const topic = (config.ntfyTopic || "").trim();
+      if (topic && "EventSource" in window) {
+        try {
+          revealEventSource = new EventSource(`https://ntfy.sh/${encodeURIComponent(topic)}/sse`);
+          revealEventSource.onmessage = (ev) => {
+            try {
+              const outer = JSON.parse(ev.data);
+              if (outer.event !== "message" || !outer.message) return;
+              const msg = JSON.parse(outer.message);
+              if (msg.action === "set_reveal") {
+                applyRevealTarget(msg.revealCount);
+              }
+            } catch (e) {}
+          };
+        } catch (e) {}
+      }
+      const url = (config.sheetWebhookUrl || "").trim();
+      if (url) {
+        pollRevealStatus();
+        revealPollTimer = setInterval(pollRevealStatus, 4000);
+      }
+    }
+
+    async function pollRevealStatus() {
+      const url = (config.sheetWebhookUrl || "").trim();
+      if (!url || isAnimatingReveal) return;
+      try {
+        const res = await fetch(`${url}?action=status&t=${Date.now()}`, { cache: "no-store" });
+        const json = await res.json();
+        applyRevealTarget(json.control && json.control.revealCount);
+      } catch (e) {}
+    }
+
+    function animateRevealTo(targetCount) {
+      if (isAnimatingReveal || targetCount <= revealedCount) return;
+      isAnimatingReveal = true;
+      const isWinnerNext = currentResults.length - revealedCount === 1 && targetCount >= currentResults.length;
+      const drumMs = isWinnerNext ? 1400 : 520;
+      playDrumRoll(drumMs, () => {
+        revealedCount = Math.min(currentResults.length, revealedCount + 1);
+        playHitSound(currentResults.length - revealedCount === 0);
+        renderBoard();
+        updateStagePanel();
+        isAnimatingReveal = false;
+        if (revealedCount < targetCount) {
+          setTimeout(() => animateRevealTo(targetCount), 250);
+        }
+      });
+    }
+
+    function updateStagePanel() {
+      const panel = document.getElementById("stage-panel");
+      const label = document.getElementById("stage-label");
+      const title = document.getElementById("stage-title");
+      const btn = document.getElementById("reveal-next-btn");
+      if (!showModeActive) {
+        panel.classList.add("hidden");
+        return;
+      }
+      panel.classList.remove("hidden");
+      const remaining = currentResults.length - revealedCount;
+      if (remaining <= 0) {
+        label.textContent = "FINALE";
+        title.textContent = "全チーム発表完了！お疲れさまでした！";
+        if (isFromApp) {
+          btn.style.display = "none";
+        } else {
+          btn.style.display = "inline-block";
+          btn.textContent = "最初からやり直す（全員0に戻す）";
+        }
+        setTimeout(renderAwards, 400);
+      } else if (isFromApp) {
+        const nextItem = currentResults[remaining - 1];
+        label.textContent = "LIVE SYNC";
+        title.textContent = remaining === 1 ? "いよいよ第1位の発表…！" : `次は 第${nextItem.rank}位！`;
+        btn.style.display = "none";
+      } else if (remaining === 1) {
+        label.textContent = "CHAMPION";
+        title.textContent = "いよいよ第1位の発表…！";
+        btn.style.display = "inline-block";
+        btn.textContent = "第1位を発表する！！";
+      } else {
+        const nextItem = currentResults[remaining - 1];
+        label.textContent = "HOST CONTROL";
+        title.textContent = `次は 第${nextItem.rank}位！`;
+        btn.style.display = "inline-block";
+        btn.textContent = `第${nextItem.rank}位を発表する！`;
+      }
+    }
+
+    function revealNextByHost() {
+      if (!showModeActive || isFromApp || isAnimatingReveal) return;
+      if (revealedCount >= currentResults.length) {
+        revealedCount = 0;
+        document.getElementById("awards-wrap").classList.add("hidden");
+        sendRevealCount(0);
+        renderBoard();
+        updateStagePanel();
+        return;
+      }
+      const nextCount = revealedCount + 1;
+      sendRevealCount(nextCount);
+      animateRevealTo(nextCount);
+    }
+
+    function renderAwards() {
+      const wrap = document.getElementById("awards-wrap");
+      const grid = document.getElementById("awards-grid");
+      const awards = [];
+
+      // 1. 回答数最多賞（一番たくさん回った）
+      const countByTeam = {};
+      const lastTimeByTeam = {};
+      let bestEstimate = null;
+
+      logRows.forEach((r) => {
+        const teamName = r.teamName || r.teamId;
+        if (teamName) {
+          countByTeam[teamName] = (countByTeam[teamName] || 0) + 1;
+          const ts = r.timestamp ? new Date(r.timestamp).getTime() : 0;
+          if (ts > (lastTimeByTeam[teamName] || 0)) lastTimeByTeam[teamName] = ts;
+        }
+        const detail = String(r.detail || "");
+        const m = detail.match(/ズレ\s*([0-9]+(?:\.[0-9]+)?)(時間([0-9]+)分|分|％|%|cm|m)?/);
+        if (m) {
+          let scoreVal = parseFloat(m[1]);
+          if (m[2] && m[2].includes("時間")) {
+            scoreVal = parseFloat(m[1]) * 60 + (m[3] ? parseFloat(m[3]) : 0);
+          }
+          if (!bestEstimate || scoreVal < bestEstimate.err) {
+            bestEstimate = { err: scoreVal, teamName, spot: r.spotName || r.quizTitle || "", detail };
+          }
+        }
+      });
+
+      const countEntries = Object.entries(countByTeam).sort((a, b) => b[1] - a[1]);
+      if (countEntries.length > 0) {
+        awards.push({
+          en: "MOST ACTIVE",
+          title: "いちばん回ったで賞",
+          winner: countEntries[0][0],
+          detail: `合計 ${countEntries[0][1]} 問クリア！`,
+        });
+      }
+
+      if (bestEstimate) {
+        awards.push({
+          en: "BEST GUESS",
+          title: "ズレ当ての神賞",
+          winner: bestEstimate.teamName,
+          detail: `${bestEstimate.spot}（${bestEstimate.detail}）`,
+        });
+      }
+
+      const lastEntries = Object.entries(lastTimeByTeam).sort((a, b) => b[1] - a[1]);
+      if (lastEntries.length > 1) {
+        const d = new Date(lastEntries[0][1]);
+        awards.push({
+          en: "LAST SPURT",
+          title: "ギリギリまで粘った賞",
+          winner: lastEntries[0][0],
+          detail: `最終回答 ${d.toLocaleTimeString("ja-JP")}`,
+        });
+      }
+
+      if (awards.length === 0) {
+        wrap.classList.add("hidden");
+        return;
+      }
+      grid.innerHTML = awards
+        .map(
+          (a) => `
+          <div class="award-card">
+            <div class="award-en">${a.en}</div>
+            <div class="award-title">${a.title}</div>
+            <div class="award-winner">${a.winner}</div>
+            <div class="award-detail">${a.detail}</div>
+          </div>`
+        )
+        .join("");
+      wrap.classList.remove("hidden");
+    }
+
+    async function syncFromSheet(autoStartShow = false) {
+      const url = (config.sheetWebhookUrl || "").trim();
+      if (!url) {
+        syncStatusEl.textContent = "※スプレッドシート連携URLが未設定です（手入力スコアで発表モードを使えます）。";
+        return;
+      }
+      syncStatusEl.textContent = "スプレッドシートから集計中…";
+      try {
+        const res = await fetch(`${url}?t=${Date.now()}`, { cache: "no-store" });
+        const json = await res.json();
+        logRows = Array.isArray(json.rows) ? json.rows : [];
+        const totals = {};
+        teams.forEach((t) => (totals[t.id] = 0));
+        logRows.forEach((r) => {
+          const team = teams.find((t) => t.id === r.teamId || t.name === r.teamName);
+          if (team) totals[team.id] += Number(r.earned) || 0;
+        });
+        teams.forEach((t) => {
+          const el = document.querySelector(`[data-tid="${t.id}"]`);
+          if (el) el.value = totals[t.id] || 0;
+        });
+        syncStatusEl.textContent = `集計完了（回答 ${logRows.length} 件／${new Date().toLocaleTimeString("ja-JP")} 更新）`;
+        if (autoStartShow) {
+          startRevealMode();
+        }
+      } catch (e) {
+        syncStatusEl.textContent = "読み込みに失敗しました。GASのURLと「全員」公開設定を確認してください。";
+      }
+    }
+
+    function startRevealMode() {
+      stopRevealPoll();
+      currentResults = collectResults();
+      revealedCount = 0;
+      showModeActive = true;
+      document.getElementById("awards-wrap").classList.add("hidden");
+      document.getElementById("input-details").open = false;
+      if (!isFromApp) {
+        sendRevealCount(0);
+      }
+      renderBoard();
+      updateStagePanel();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      if (isFromApp) {
+        startRevealPoll();
+      }
+    }
+
+    function showAllAtOnce() {
+      stopRevealPoll();
+      currentResults = collectResults();
+      revealedCount = currentResults.length;
+      showModeActive = false;
+      document.getElementById("input-details").open = false;
+      if (!isFromApp) {
+        sendRevealCount(currentResults.length);
+      }
+      renderBoard();
+      updateStagePanel();
+      renderAwards();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    document.getElementById("sync-btn").addEventListener("click", () => syncFromSheet(false));
+    document.getElementById("start-show-btn").addEventListener("click", startRevealMode);
+    document.getElementById("show-btn").addEventListener("click", showAllAtOnce);
+    document.getElementById("reveal-next-btn").addEventListener("click", revealNextByHost);
+    document.getElementById("sound-toggle").addEventListener("click", (e) => {
+      soundOn = !soundOn;
+      e.target.textContent = soundOn ? "音 ON" : "音 OFF";
+      e.target.classList.toggle("active", soundOn);
+    });
+    document.addEventListener("keydown", (e) => {
+      if ((e.code === "Space" || e.code === "Enter") && showModeActive && !isFromApp && e.target.tagName !== "INPUT" && e.target.tagName !== "BUTTON") {
+        e.preventDefault();
+        revealNextByHost();
+      }
+    });
+
+    // 参加者アプリから自動遷移してきた場合は、運営リンクや手修正欄を隠す
+    if (isFromApp) {
+      const navLink = document.getElementById("header-nav-link");
+      if (navLink) {
+        navLink.href = "index.html?no_redirect=1";
+        navLink.textContent = "アプリへ戻る";
+      }
+      const adminCard = document.getElementById("admin-controls-card");
+      if (adminCard) adminCard.classList.add("hidden");
+    }
+
+    if ((config.sheetWebhookUrl || "").trim()) {
+      syncFromSheet(true);
+    }
   </script>
 </body>
 </html>

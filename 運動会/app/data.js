@@ -23,6 +23,14 @@ const APP_CONFIG = {
     lat: 34.6774,
     lng: 133.9197,
   },
+  // Google スプレッドシート連携URL（GASのウェブアプリURL。空欄なら送信しない）
+  sheetWebhookUrl: "https://script.google.com/macros/s/AKfycbzT5kwdHak-h1e8fkuDWMKC1ErqR0VUfvoS06epon3TFGDt0qG5wXAERqqsN1QHLU_qvw/exec",
+  // trueにすると運営が「スタート」を押すまで地図を見られません（GAS連携時）
+  requireAdminStart: false,
+  // チームごとのランダム割当結果 { teamId: [{ spotId, quizId }] }（admin.htmlで自動生成）
+  teamAssignments: {},
+  // リアルタイム即時同期（ntfy.sh の合言葉。アカウント不要・0.2秒で開始／公開／順位めくりを同期）
+  ntfyTopic: "ds-undokai-okadai-2026-sync",
 };
 
 // チーム一覧（実際のメンバー名に差し替えて使ってください）
