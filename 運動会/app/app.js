@@ -27,6 +27,11 @@ let activeQuizzes = QUIZZES;
       if (!merged.ntfyTopic && APP_CONFIG.ntfyTopic) {
         merged.ntfyTopic = APP_CONFIG.ntfyTopic;
       }
+      const hasNewAssign = parsed.config.teamAssignments && Object.keys(parsed.config.teamAssignments).length > 0;
+      const hasBaseAssign = APP_CONFIG.teamAssignments && Object.keys(APP_CONFIG.teamAssignments).length > 0;
+      if (!hasNewAssign && hasBaseAssign) {
+        merged.teamAssignments = APP_CONFIG.teamAssignments;
+      }
       activeConfig = merged;
     }
     if (Array.isArray(parsed.teams) && parsed.teams.length > 0) activeTeams = parsed.teams;
@@ -503,7 +508,7 @@ async function fetchAndApplyLiveConfig(url, version) {
     if (lc.config && typeof lc.config === "object") {
       if (Number(lc.config.durationMinutes) > 0) activeConfig.durationMinutes = Number(lc.config.durationMinutes);
       if (Number(lc.config.arrivalRadiusMeters) > 0) activeConfig.arrivalRadiusMeters = Number(lc.config.arrivalRadiusMeters);
-      if (lc.config.teamAssignments && typeof lc.config.teamAssignments === "object") {
+      if (lc.config.teamAssignments && typeof lc.config.teamAssignments === "object" && Object.keys(lc.config.teamAssignments).length > 0) {
         activeConfig.teamAssignments = lc.config.teamAssignments;
       }
       if (typeof lc.config.allowManualArrivalInSheet === "boolean") {
@@ -1444,7 +1449,8 @@ function bindEvents() {
   document.getElementById("modal-backdrop").addEventListener("click", (e) => {
     if (e.target.id === "modal-backdrop") closeSheet();
   });
-  document.getElementById("reset-btn").addEventListener("click", () => resetProgress(true));
+  const resetBtn = document.getElementById("reset-btn");
+  if (resetBtn) resetBtn.addEventListener("click", () => resetProgress(true));
 
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
